@@ -106,12 +106,10 @@ export default function WhatsAppAssistantPage() {
         <div className="wa-hero__art">
           <img
             className="wa-hero__image"
-            src={assetUrl("img/glico-muse-parceria-1200.webp")}
-            srcSet={`${assetUrl("img/glico-muse-parceria-640.webp")} 640w, ${assetUrl("img/glico-muse-parceria-1200.webp")} 1200w`}
-            sizes="(max-width: 900px) 92vw, 540px"
+            src={assetUrl("img/glico-muse-parceria.svg")}
             alt={t("whatsappAssistant.heroImageAlt")}
-            width="1200"
-            height="800"
+            width="1000"
+            height="667"
             loading="eager"
             fetchPriority="high"
             decoding="async"
