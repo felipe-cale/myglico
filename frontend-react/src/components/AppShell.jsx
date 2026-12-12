@@ -96,6 +96,11 @@ export default function AppShell({ children }) {
             {t("appShell.nav.myPanel")}
           </NavLink>
         ) : null}
+        {session?.patient?.id ? (
+          <NavLink to="/integrations" className={({ isActive }) => `${linkClass}${isActive ? " is-active" : ""}`}>
+            {t("appShell.nav.integrations")}
+          </NavLink>
+        ) : null}
         <Link
           to="/dashboard#investigations"
           className={`${linkClass}${investigationsActive || location.hash === "#investigations" ? " is-active" : ""}`}

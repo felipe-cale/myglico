@@ -4584,3 +4584,95 @@ small {
 .react-detail-header__saved:empty {
   display: none;
 }
+
+/* Integration tokens */
+.react-status-chip--expired {
+  background: rgba(97, 121, 146, 0.14);
+  color: var(--react-slate);
+}
+
+.react-integrations__scopes {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--react-border);
+  border-radius: 20px;
+}
+
+.react-integrations__scopes legend {
+  padding: 0 var(--space-2);
+  font-weight: 700;
+  color: var(--react-text);
+}
+
+.react-integrations__created,
+.react-integrations__mcp {
+  margin-top: var(--space-6);
+}
+
+.react-integrations__token-row {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.react-integrations__token {
+  flex: 1 1 20rem;
+  min-height: 3rem;
+  padding: 0 var(--space-4);
+  border-radius: 20px;
+  border: 1px solid var(--react-border);
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--react-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--type-body-sm);
+}
+
+.react-integrations__snippet {
+  overflow-x: auto;
+  padding: var(--space-4);
+  border-radius: 20px;
+  border: 1px solid var(--react-border);
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--react-text);
+  font-size: var(--type-body-sm);
+  line-height: 1.5;
+}
+
+.react-integrations__list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.react-integrations__item {
+  display: flex;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4);
+  border: 1px solid var(--react-border);
+  border-radius: 20px;
+}
+
+.react-integrations__item-main {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+
+.react-integrations__item-meta {
+  display: flex;
+  gap: var(--space-2) var(--space-4);
+  flex-wrap: wrap;
+  flex: 1 1 100%;
+  color: var(--react-muted);
+  font-size: var(--type-body-sm);
+}

@@ -28,7 +28,8 @@
     "nav": {
       "overview": "Visión general",
       "myPanel": "Mi panel",
-      "assistant": "Asistente"
+      "assistant": "Asistente",
+      "integrations": "Integraciones"
     },
     "footerText": "Una experiencia pensada para seguir a las personas, reconocer cambios relevantes y apoyar decisiones con más contexto.",
     "footerDisclaimer": "MyGlico no hace diagnósticos. Las decisiones clínicas son de tu médico."
@@ -935,7 +936,8 @@
     "doctorHome": "Pacientes",
     "myPanel": "Mi panel",
     "patientDetail": "Panel del paciente",
-    "conversation": "Conversación"
+    "conversation": "Conversación",
+    "integrations": "Integraciones"
   },
   "glicoAssistant": {
     "title": "Asistente Glico",
@@ -1184,6 +1186,77 @@
     },
     "searchPatient": "Buscar paciente…",
     "noPatientMatch": "Ningún paciente encontrado."
+  },
+  "integrations": {
+    "title": "Integraciones",
+    "intro": "Crea un token personal para que tu agente (por ejemplo en Muse) registre lecturas de glucemia con tu confirmación, consulte tu historial y descargue tu informe en PDF a través de MyGlico. El token solo accede a tu cuenta de paciente.",
+    "patientOnly": "Los tokens de integración solo están disponibles para cuentas de paciente.",
+    "form": {
+      "name": "Nombre del token",
+      "namePlaceholder": "Ej.: Muse en el celular",
+      "expiry": "Vencimiento",
+      "expiryOptions": {
+        "30": "30 días",
+        "90": "90 días",
+        "365": "1 año",
+        "never": "Sin vencimiento"
+      },
+      "scopes": "Permisos",
+      "create": "Crear token",
+      "creating": "Creando…",
+      "currentPassword": "Contraseña actual",
+      "currentPasswordHint": "Confirma tu contraseña para crear un token de larga duración.",
+      "neverExpiryWarning": "Los tokens sin vencimiento no se recomiendan: si se filtran, el acceso continúa hasta que los revoques. Prefiere 90 días."
+    },
+    "scopes": {
+      "glucose:write": "registrar lecturas de glucemia (siempre tras tu confirmación)",
+      "glucose:read": "consultar lecturas y resumen",
+      "report:read": "descargar el informe clínico en PDF"
+    },
+    "errors": {
+      "nameRequired": "Dale un nombre al token para reconocer dónde se usa.",
+      "scopeRequired": "Selecciona al menos un permiso.",
+      "limitReached": "Alcanzaste el límite de tokens activos. Revoca un token antiguo para crear otro.",
+      "createFailed": "No se pudo crear el token. Inténtalo de nuevo.",
+      "revokeFailed": "No se pudo revocar el token. Inténtalo de nuevo.",
+      "passwordRequired": "Ingresa tu contraseña actual para crear el token.",
+      "invalidPassword": "La contraseña actual es incorrecta.",
+      "alreadyCreated": "Ese token ya fue creado en un intento anterior y su secreto no puede mostrarse de nuevo. Revócalo en la lista siguiente y crea otro."
+    },
+    "created": {
+      "title": "Token creado",
+      "warning": "Copia el token ahora y guárdalo en un almacén de secretos. No se mostrará de nuevo: no lo pegues en chats, archivos ni registros.",
+      "tokenLabel": "Tu nuevo token de integración",
+      "copy": "Copiar",
+      "copied": "Copiado"
+    },
+    "mcp": {
+      "title": "Conectar un cliente MCP",
+      "description": "Usa esta configuración en tu cliente MCP, reemplazando <token> por el token creado arriba. Los agentes también pueden usar la API REST en /api/integration con el mismo encabezado Authorization."
+    },
+    "list": {
+      "title": "Tus tokens",
+      "description": "Los tokens revocados o vencidos dejan de funcionar de inmediato.",
+      "empty": "Todavía no creaste ningún token de integración.",
+      "loadError": "No se pudieron cargar tus tokens.",
+      "createdAt": "Creado el {{date}}",
+      "lastUsedAt": "Último uso: {{date}}",
+      "neverUsed": "nunca",
+      "expiresAt": "Vence el {{date}}",
+      "noExpiry": "Sin vencimiento",
+      "revoke": "Revocar"
+    },
+    "status": {
+      "active": "Activo",
+      "revoked": "Revocado",
+      "expired": "Vencido"
+    },
+    "revoke": {
+      "title": "Revocar token",
+      "description": "El token «{{name}}» dejará de funcionar de inmediato. Lo que lo esté usando necesitará un token nuevo.",
+      "confirm": "Revocar token",
+      "revoking": "Revocando…"
+    }
   },
   "errorPage": {
     "documentTitle": "Algo salió mal",

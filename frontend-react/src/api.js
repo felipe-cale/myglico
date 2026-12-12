@@ -70,6 +70,7 @@ export function login(email, password) {
 }
 export function logout() {
   resetGlicoCsrf();
+  resetIntegrationCsrf();
   return requestJson("/api/auth/logout", { method: "POST" });
 }
 export function fetchSession() {
@@ -290,4 +291,47 @@ export async function extractGlicoMedia(id, kind, blob, { contextVersion, client
     }
     throw error;
   }
+}
+
+// === INTEGRATION TOKENS ===
+// Personal tokens for agents/MCP clients; managed with the browser session
+// plus the same CSRF scheme as Glico. The plaintext token is returned once.
+let integrationCsrf = null;
+
+export function resetIntegrationCsrf() {
+  integrationCsrf = null;
+}
+
+async function integrationCsrfToken() {
+  if (!integrationCsrf) {
+    integrationCsrf = (await requestJson("/api/integration/csrf", { background: true })).token;
+  }
+  return integrationCsrf;
+}
+
+async function integrationMutation(path, payload = {}) {
+  const send = async () => requestJson(path, {
+    method: "POST",
+    headers: { "X-MyGlico-CSRF": await integrationCsrfToken() },
+    body: JSON.stringify(payload)
+  });
+  try {
+    return await send();
+  } catch (error) {
+    if (error?.status === 403 && error.detail === "csrf_failed") {
+      resetIntegrationCsrf();
+      return send();
+    }
+    throw error;
+  }
+}
+
+export function fetchIntegrationTokens() {
+  return requestJson("/api/integration/tokens", { background: true });
+}
+export function createIntegrationToken(payload) {
+  return integrationMutation("/api/integration/tokens", payload);
+}
+export function revokeIntegrationToken(id) {
+  return integrationMutation(`/api/integration/tokens/${encodeURIComponent(id)}/revoke`);
 }
