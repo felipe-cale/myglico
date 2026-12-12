@@ -4676,3 +4676,316 @@ small {
   color: var(--react-muted);
   font-size: var(--type-body-sm);
 }
+
+/* Muse WhatsApp onboarding page */
+.react-wa-page .react-page-header .react-actions {
+  margin-top: var(--space-2);
+}
+
+.react-wa__notice {
+  padding: var(--space-4) var(--space-5);
+  border-radius: 20px;
+  border: 1px solid var(--react-border);
+  background: var(--react-surface);
+}
+
+.react-wa__notice p {
+  margin: 0;
+  color: var(--react-muted);
+  font-size: var(--type-body-sm);
+  line-height: var(--type-body-sm-lh);
+}
+
+.react-wa__overview-grid {
+  display: grid;
+  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  align-items: start;
+}
+
+.react-wa__capabilities {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.react-wa__divider-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.react-wa__divider-item {
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--react-border);
+}
+
+.react-wa__divider-item:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.react-wa__divider-item:last-child {
+  padding-bottom: 0;
+}
+
+.react-wa__divider-item h3,
+.react-wa__step-body h3,
+.react-wa__warning h3 {
+  margin: 0 0 var(--space-1);
+  font-family: var(--font-body);
+  font-size: var(--type-subtitle);
+  line-height: var(--type-subtitle-lh);
+  font-weight: 700;
+  color: var(--react-text);
+}
+
+.react-wa__divider-item p,
+.react-wa__step-body p,
+.react-wa__warning p {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--react-muted);
+  font-size: var(--type-body);
+  line-height: var(--type-body-lh);
+}
+
+.react-wa__confirmation-note {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: 16px;
+  border: 1px solid var(--tint-blue-18);
+  background: var(--tint-blue-6);
+  color: var(--react-text);
+  font-size: var(--type-body-sm);
+  line-height: var(--type-body-sm-lh);
+}
+
+.react-wa__chat {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border-radius: 20px;
+  border: 1px solid var(--react-border);
+  background: var(--react-bg);
+}
+
+.react-wa__chat-header {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.react-wa__chat-header strong {
+  font-family: var(--font-display);
+  font-size: var(--type-subtitle);
+  line-height: var(--type-subtitle-lh);
+  color: var(--react-text);
+}
+
+.react-wa__chat-header span {
+  color: var(--react-muted);
+  font-size: var(--type-body-sm);
+  line-height: var(--type-body-sm-lh);
+}
+
+.react-wa__chat-list {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.react-wa__exchange {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--react-border);
+}
+
+.react-wa__exchange:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.react-wa__exchange-tag {
+  font-size: var(--type-meta);
+  line-height: var(--type-meta-lh);
+  font-weight: 600;
+  color: var(--react-muted);
+}
+
+.react-wa__bubble {
+  display: grid;
+  gap: 2px;
+  max-width: 90%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: 18px;
+}
+
+.react-wa__bubble--user {
+  justify-self: end;
+  background: var(--tint-blue-12);
+  border: 1px solid var(--tint-blue-18);
+  color: var(--react-text);
+}
+
+.react-wa__bubble--assistant {
+  justify-self: start;
+  background: var(--react-surface-solid);
+  border: 1px solid var(--react-border);
+  color: var(--react-text);
+}
+
+.react-wa__bubble-author {
+  font-size: var(--type-caption);
+  line-height: var(--type-caption-lh);
+  font-weight: 700;
+  color: var(--react-blue-deep);
+}
+
+.react-wa__bubble p {
+  margin: 0;
+  color: var(--react-text);
+  font-size: var(--type-body-sm);
+  line-height: var(--type-body-sm-lh);
+}
+
+.react-wa__steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.react-wa__step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--react-border);
+}
+
+.react-wa__step:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.react-wa__step:last-child {
+  padding-bottom: 0;
+}
+
+.react-wa__step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  border: 1px solid var(--tint-blue-32);
+  background: var(--tint-blue-10);
+  color: var(--react-blue-deep);
+  font-family: var(--font-display);
+  font-size: var(--type-body-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.react-wa__step-body {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.react-wa__step-action {
+  margin-top: var(--space-2);
+}
+
+.react-wa__warning {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+  margin-bottom: var(--space-5);
+  padding: var(--space-4);
+  border-radius: 20px;
+  border: 1px solid rgba(244, 169, 61, 0.45);
+  background: rgba(244, 169, 61, 0.14);
+}
+
+.react-wa__warning-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 2px;
+  color: var(--react-amber-text);
+}
+
+.react-wa__warning h3 {
+  color: var(--react-amber-text);
+}
+
+.react-wa__warning p {
+  color: var(--react-text);
+  font-size: var(--type-body-sm);
+  line-height: var(--type-body-sm-lh);
+}
+
+.react-wa__faq-list {
+  display: grid;
+}
+
+.react-wa__faq-item {
+  border-top: 1px solid var(--react-border);
+  padding: var(--space-2) 0;
+}
+
+.react-wa__faq-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.react-wa__faq-item:last-child {
+  padding-bottom: 0;
+}
+
+.react-wa__faq-item > summary {
+  font-family: var(--font-body);
+  font-size: var(--type-subtitle);
+  line-height: var(--type-subtitle-lh);
+  font-weight: 700;
+  color: var(--react-text);
+}
+
+.react-wa__faq-answer {
+  margin: var(--space-2) 0 var(--space-2);
+  max-width: 65ch;
+  color: var(--react-muted);
+  font-size: var(--type-body);
+  line-height: var(--type-body-lh);
+}
+
+.react-wa__glico-diff {
+  margin: var(--space-5) 0 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--react-border);
+  color: var(--react-muted);
+  font-size: var(--type-body-sm);
+  line-height: var(--type-body-sm-lh);
+}
+
+@media (max-width: 900px) {
+  .react-wa__overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .react-wa-page .react-page-header .react-actions .react-button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .react-wa__chat {
+    padding: var(--space-4);
+  }
+
+  .react-wa__bubble {
+    max-width: 100%;
+  }
+}
