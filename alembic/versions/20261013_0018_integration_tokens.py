@@ -61,7 +61,6 @@ def _create_tokens_table() -> None:
         "ix_integration_tokens_user_account_id", "integration_tokens", ["user_account_id"]
     )
     op.create_index("ix_integration_tokens_patient_id", "integration_tokens", ["patient_id"])
-    op.create_index("ix_integration_tokens_token_hash", "integration_tokens", ["token_hash"])
     op.create_index("ix_integration_tokens_expires_at", "integration_tokens", ["expires_at"])
     op.create_index("ix_integration_tokens_revoked_at", "integration_tokens", ["revoked_at"])
 
@@ -93,10 +92,6 @@ def _create_idempotency_table() -> None:
     op.create_index(
         "ix_integration_idempotency_records_integration_token_id",
         "integration_idempotency_records", ["integration_token_id"],
-    )
-    op.create_index(
-        "ix_integration_idempotency_records_patient_id",
-        "integration_idempotency_records", ["patient_id"],
     )
     op.create_index(
         "ix_integration_idempotency_records_glucose_record_id",

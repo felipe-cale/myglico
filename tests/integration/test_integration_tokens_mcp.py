@@ -769,3 +769,233 @@ def test_deactivated_account_and_mcp_protocol_edge_cases(world: World, db_sessio
     db_session.commit()
     assert anonymous.get("/api/integration/me", headers=_bearer(read_only)).status_code == 401
     assert _mcp(anonymous, read_only, "ping").status_code == 401
+
+
+def test_bearer_rate_limit_blocks_auth_failures_per_ip_without_affecting_others(world: World):
+    import secrets
+
+    patient = world.patient()
+    valid_token = _create_token(patient)["token"]
+
+    attacker_random = world.new_client()
+    for _ in range(20):
+        random_token = "myglico_pat_" + secrets.token_urlsafe(32)
+        resp = attacker_random.get("/api/integration/me", headers=_bearer(random_token))
+        assert resp.status_code == 401
+    blocked = attacker_random.get(
+        "/api/integration/me",
+        headers=_bearer("myglico_pat_" + secrets.token_urlsafe(32)),
+    )
+    assert blocked.status_code == 429
+    assert int(blocked.headers["retry-after"]) >= 1
+
+    # Malformed attempts from one IP are rate-limited without blocking another IP
+    # or a legitimate token.
+    attacker_malformed = world.new_client()
+    for _ in range(20):
+        resp = attacker_malformed.get("/api/integration/me", headers=_bearer("not-a-token"))
+        assert resp.status_code == 401
+    assert attacker_malformed.get(
+        "/api/integration/me", headers=_bearer("not-a-token")
+    ).status_code == 429
+
+    other_ip = world.new_client()
+    assert other_ip.get("/api/integration/me", headers=_bearer("not-a-token")).status_code == 401
+    assert other_ip.get("/api/integration/me", headers=_bearer(valid_token)).status_code == 200
+
+
+def test_mcp_tools_call_validation_origin_and_internal_error(
+    world: World, monkeypatch
+):
+    from app.api import integration_routes
+    from app.core.config import get_settings
+
+    patient = world.patient()
+    token = _create_token(patient)["token"]
+    anonymous = world.new_client()
+
+    # Numeric notes -> -32602
+    bad_notes = _mcp(
+        anonymous, token, "tools/call",
+        {"name": "myglico_register_glucose", "arguments": _register_payload(notes=123)},
+        request_id="bad-notes",
+    )
+    assert bad_notes.status_code == 200
+    assert bad_notes.json()["error"]["code"] == -32602
+
+    # context_label > 80 chars -> -32602
+    long_ctx = _mcp(
+        anonymous, token, "tools/call",
+        {"name": "myglico_register_glucose", "arguments": _register_payload(context_label="x" * 81)},
+        request_id="long-ctx",
+    )
+    assert long_ctx.status_code == 200
+    assert long_ctx.json()["error"]["code"] == -32602
+
+    # Extra unexpected key -> -32602
+    extra_key = _mcp(
+        anonymous, token, "tools/call",
+        {"name": "myglico_me", "arguments": {"unexpected": True}},
+        request_id="extra-me",
+    )
+    assert extra_key.status_code == 200
+    assert extra_key.json()["error"]["code"] == -32602
+
+    extra_reg = _mcp(
+        anonymous, token, "tools/call",
+        {"name": "myglico_register_glucose", "arguments": _register_payload(extra_field="nope")},
+        request_id="extra-reg",
+    )
+    assert extra_reg.status_code == 200
+    assert extra_reg.json()["error"]["code"] == -32602
+
+    # Origin scheme check respects trust_forwarded_proto.
+    scheme_mismatch = anonymous.post(
+        "/api/mcp",
+        headers={**_bearer(token), "Origin": "http://testserver"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+    )
+    assert scheme_mismatch.status_code == 403
+
+    with monkeypatch.context() as m:
+        m.setenv("MYGLICO_TRUST_FORWARDED_PROTO", "true")
+        get_settings.cache_clear()
+        try:
+            forwarded_ok = anonymous.post(
+                "/api/mcp",
+                headers={
+                    **_bearer(token),
+                    "Origin": "https://testserver",
+                    "X-Forwarded-Proto": "https",
+                },
+                json={"jsonrpc": "2.0", "id": 2, "method": "ping"},
+            )
+            assert forwarded_ok.status_code == 200
+            forwarded_bad = anonymous.post(
+                "/api/mcp",
+                headers={
+                    **_bearer(token),
+                    "Origin": "http://testserver",
+                    "X-Forwarded-Proto": "https",
+                },
+                json={"jsonrpc": "2.0", "id": 3, "method": "ping"},
+            )
+            assert forwarded_bad.status_code == 403
+        finally:
+            get_settings.cache_clear()
+    get_settings.cache_clear()
+
+    # Unhandled internal exception -> 500 JSON-RPC -32603 without leaking stack/message.
+    def boom(*args, **kwargs):
+        raise RuntimeError("sensitive internal db failure")
+
+    monkeypatch.setattr(integration_routes, "_call_tool", boom)
+    internal = _mcp(
+        anonymous, token, "tools/call",
+        {"name": "myglico_me", "arguments": {}},
+        request_id="boom-1",
+    )
+    assert internal.status_code == 500
+    body = internal.json()
+    assert body["id"] == "boom-1"
+    assert body["error"]["code"] == -32603
+    assert body["error"]["message"] == "Internal error"
+    assert "sensitive internal db failure" not in internal.text
+
+
+def test_token_hash_rejects_malformed_hmac_key_and_blank_token_name_rejected(
+    world: World, db_session, monkeypatch
+):
+    import pytest
+    from fastapi import HTTPException
+
+    from app.core.config import get_settings
+    from app.models.entities import Patient, UserAccount
+    from app.services import integration as svc
+
+    patient = world.patient()
+    resp = patient.client.post(
+        "/api/integration/tokens",
+        headers=_csrf(patient),
+        json={"name": "   ", "scopes": ALL_SCOPES, "current_password": patient.password},
+    )
+    assert resp.status_code == 422
+
+    account = db_session.get(UserAccount, World.account_id(patient))
+    patient_row = db_session.get(Patient, patient.id)
+    with pytest.raises(HTTPException) as exc_info:
+        svc.create_token(
+            db_session, account=account, patient=patient_row,
+            name="   ", scopes=ALL_SCOPES, expires_in_days=90,
+        )
+    assert exc_info.value.status_code == 422
+
+    with monkeypatch.context() as m:
+        m.setenv("MYGLICO_LOOKUP_HMAC_KEY", "not-valid-hex")
+        get_settings.cache_clear()
+        try:
+            with pytest.raises(RuntimeError):
+                svc.token_hash("myglico_pat_example")
+        finally:
+            get_settings.cache_clear()
+    get_settings.cache_clear()
+
+
+def test_skill_helper_download_report_and_cli_error_handling(tmp_path, monkeypatch, capsys):
+    import importlib.util
+    import stat
+    from pathlib import Path
+
+    script_path = Path(__file__).resolve().parents[2] / "skills" / "myglico" / "scripts" / "myglico_mcp.py"
+    spec = importlib.util.spec_from_file_location("myglico_mcp", script_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    # CLI catches Client.__init__ MyGlicoError cleanly.
+    exit_code = mod.main(["--base-url", "http://evil.example", "discovery"])
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "https" in captured.err
+
+    client = mod.Client("https://myglico.vercel.app", auth="env")
+
+    # Rejects unexpected download_path.
+    monkeypatch.setattr(
+        client, "call_tool",
+        lambda name, args: {"download_path": "/api/integration/me", "filename": "ok.pdf"},
+    )
+    import pytest
+
+    with pytest.raises(mod.MyGlicoError):
+        client.download_report({}, str(tmp_path / "out.pdf"), force=False)
+
+    # Rejects invalid filename (".." or "." or "").
+    monkeypatch.setattr(client, "_request", lambda method, path: (200, {}, b"%PDF-1.4\n..."))
+    for bad_name in ("..", ".", "", "/"):
+        monkeypatch.setattr(
+            client, "call_tool",
+            lambda name, args, bn=bad_name: {
+                "download_path": "/api/integration/report.pdf?preset=last_3_months",
+                "filename": bn,
+            },
+        )
+        with pytest.raises(mod.MyGlicoError):
+            client.download_report({}, None, force=False)
+
+    # Writes PDF with 0o600, refuses overwrite without --force, overwrites with --force.
+    target = tmp_path / "report.pdf"
+    monkeypatch.setattr(
+        client, "call_tool",
+        lambda name, args: {
+            "download_path": "/api/integration/report.pdf?preset=last_3_months",
+            "filename": "report.pdf",
+        },
+    )
+    saved = client.download_report({}, str(target), force=False)
+    assert saved["bytes"] == len(b"%PDF-1.4\n...")
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+    with pytest.raises(mod.MyGlicoError):
+        client.download_report({}, str(target), force=False)
+    client.download_report({}, str(target), force=True)
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600

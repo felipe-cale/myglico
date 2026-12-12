@@ -40,6 +40,7 @@ export default function IntegrationsPage() {
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState("");
   const tokenInputRef = useRef(null);
+  const creatingRef = useRef(false);
 
   const isPatient = Boolean(session?.patient?.id);
 
@@ -76,6 +77,7 @@ export default function IntegrationsPage() {
 
   async function handleCreate(event) {
     event.preventDefault();
+    if (creatingRef.current) return;
     setFeedback(null);
     setCreatedToken("");
     setCopied(false);
@@ -91,6 +93,7 @@ export default function IntegrationsPage() {
       setFeedback({ tone: "error", message: t("integrations.errors.passwordRequired") });
       return;
     }
+    creatingRef.current = true;
     setCreating(true);
     try {
       const result = await createIntegrationToken({
@@ -118,6 +121,7 @@ export default function IntegrationsPage() {
       }
       setFeedback({ tone: "error", message });
     } finally {
+      creatingRef.current = false;
       setCurrentPassword("");
       setCreating(false);
     }

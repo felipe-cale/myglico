@@ -13,7 +13,10 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import (
+    BaseModel, ConfigDict, Field, SecretStr, StrictBool, StrictInt,
+    ValidationError, field_validator,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,7 +26,7 @@ from app.db.session import get_db
 from app.models.integration import IntegrationToken
 from app.services import integration as svc
 from app.core.crypto import verify_password
-from app.services.glico import csrf_token, require_csrf
+from app.services.glico import csrf_token, is_same_origin, require_csrf
 
 router = APIRouter()
 
@@ -47,13 +50,21 @@ class TokenCreatePayload(BaseModel):
     # Omitted -> 90 days. Explicit null -> no expiry.
     expires_in_days: int | None = svc.DEFAULT_EXPIRY_DAYS
 
+    @field_validator("name")
+    @classmethod
+    def _name_must_not_be_blank(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("name must not be blank")
+        return stripped
+
 
 class GlucoseRegisterPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     glucose_mg_dl: float = Field(ge=svc.GLUCOSE_MIN_MG_DL, le=svc.GLUCOSE_MAX_MG_DL)
     measured_at: datetime
-    user_confirmed: bool
+    user_confirmed: StrictBool
     idempotency_key: str = Field(min_length=1, max_length=128)
     context_label: str | None = Field(default=None, max_length=80)
     notes: str | None = Field(default=None, max_length=2000)
@@ -65,6 +76,40 @@ class GlucoseRegisterPayload(BaseModel):
         if isinstance(value, bool) or isinstance(value, str):
             raise ValueError("glucose_mg_dl must be a number")
         return value
+
+    @field_validator("measured_at", mode="before")
+    @classmethod
+    def _measured_at_must_be_string(cls, value: object) -> object:
+        if not isinstance(value, str):
+            raise ValueError("measured_at must be an ISO 8601 string")
+        return value
+
+
+class _McpMeArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _McpPeriodArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    preset: Literal["last_3_months"] | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+
+    @field_validator("start_date", "end_date", mode="before")
+    @classmethod
+    def _date_must_be_string(cls, value: object) -> object:
+        if value is not None and not isinstance(value, str):
+            raise ValueError("date must be an ISO YYYY-MM-DD string")
+        return value
+
+
+class _McpListArgs(_McpPeriodArgs):
+    limit: StrictInt = Field(default=50, ge=1, le=200)
+
+
+class _McpReportArgs(_McpPeriodArgs):
+    lang: Literal["pt-BR", "en-US", "es"] = "pt-BR"
 
 
 # --------------------------------------------------------------------------
@@ -446,70 +491,50 @@ def _tool_result(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _arg_date(arguments: dict[str, Any], name: str) -> date | None:
-    value = arguments.get(name)
-    if value is None:
-        return None
-    try:
-        return date.fromisoformat(str(value))
-    except ValueError:
-        raise HTTPException(status_code=422, detail=f"invalid_{name}") from None
-
-
-def _arg_datetime(value: Any) -> datetime:
-    if not isinstance(value, str) or not value.strip():
-        raise HTTPException(status_code=422, detail="invalid_measured_at")
-    try:
-        return datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
-    except ValueError:
-        raise HTTPException(status_code=422, detail="invalid_measured_at") from None
-
-
 def _call_tool(
     db: Session, principal: svc.TokenPrincipal, name: str, arguments: dict[str, Any]
 ) -> dict[str, Any]:
     if name == "myglico_me":
+        _McpMeArgs.model_validate(arguments)
         return svc.me_payload(principal)
     if name == "myglico_register_glucose":
-        glucose = arguments.get("glucose_mg_dl")
-        if isinstance(glucose, bool) or not isinstance(glucose, (int, float)):
-            raise HTTPException(status_code=422, detail="invalid_glucose_mg_dl")
+        parsed = GlucoseRegisterPayload.model_validate(arguments)
         return svc.register_glucose(
             db,
             principal,
-            glucose_mg_dl=float(glucose),
-            measured_at=_arg_datetime(arguments.get("measured_at")),
-            user_confirmed=arguments.get("user_confirmed") is True,
-            idempotency_key=str(arguments.get("idempotency_key") or ""),
-            context_label=arguments.get("context_label"),
-            notes=arguments.get("notes"),
-            source=str(arguments.get("source") or "manual"),
+            glucose_mg_dl=parsed.glucose_mg_dl,
+            measured_at=parsed.measured_at,
+            user_confirmed=parsed.user_confirmed,
+            idempotency_key=parsed.idempotency_key,
+            context_label=parsed.context_label,
+            notes=parsed.notes,
+            source=parsed.source,
         )
     if name == "myglico_list_glucose_readings":
-        limit = arguments.get("limit", 50)
-        if isinstance(limit, bool) or not isinstance(limit, int):
-            raise HTTPException(status_code=422, detail="invalid_limit")
+        parsed_list = _McpListArgs.model_validate(arguments)
         return svc.list_readings(
             db, principal,
-            preset=arguments.get("preset"),
-            start_date=_arg_date(arguments, "start_date"),
-            end_date=_arg_date(arguments, "end_date"),
-            limit=limit,
+            preset=parsed_list.preset,
+            start_date=parsed_list.start_date,
+            end_date=parsed_list.end_date,
+            limit=parsed_list.limit,
         )
     if name == "myglico_glucose_summary":
+        parsed_period = _McpPeriodArgs.model_validate(arguments)
         return svc.glucose_summary(
             db, principal,
-            preset=arguments.get("preset"),
-            start_date=_arg_date(arguments, "start_date"),
-            end_date=_arg_date(arguments, "end_date"),
+            preset=parsed_period.preset,
+            start_date=parsed_period.start_date,
+            end_date=parsed_period.end_date,
         )
     if name == "myglico_report_pdf":
+        parsed_report = _McpReportArgs.model_validate(arguments)
         return svc.report_download_info(
             db, principal,
-            preset=arguments.get("preset"),
-            start_date=_arg_date(arguments, "start_date"),
-            end_date=_arg_date(arguments, "end_date"),
-            lang=str(arguments.get("lang") or "pt-BR"),
+            preset=parsed_report.preset,
+            start_date=parsed_report.start_date,
+            end_date=parsed_report.end_date,
+            lang=parsed_report.lang,
         )
     raise HTTPException(status_code=404, detail="unknown_tool")
 
@@ -537,67 +562,70 @@ async def mcp_post(request: Request, db: Session = Depends(get_db)) -> Response:
         request_id = payload.get("id") if isinstance(payload, dict) else None
         return _rpc_error(request_id, -32600, "Invalid Request", status=400)
 
-    origin = request.headers.get("origin")
-    if origin:
-        from urllib.parse import urlsplit
-
-        if urlsplit(origin).netloc.lower() != urlsplit(str(request.base_url)).netloc.lower():
-            return _rpc_error(payload.get("id"), -32600, "Invalid Origin", status=403)
-
     method = payload["method"]
     request_id = payload.get("id")
     is_notification = "id" not in payload
-    params = payload.get("params")
-    if params is None:
-        params = {}
-    if not isinstance(params, dict):
-        return _rpc_error(request_id, -32602, "Invalid params")
-
     try:
-        principal = svc.resolve_token(request, db)
-    except HTTPException as exc:
-        headers = dict(exc.headers or {})
-        return _rpc_error(
-            request_id, -32001, str(exc.detail), status=exc.status_code, headers=headers
-        )
+        origin = request.headers.get("origin")
+        if origin and not is_same_origin(request, origin):
+            return _rpc_error(request_id, -32600, "Invalid Origin", status=403)
 
-    if is_notification:
-        # notifications/initialized and any other notification: no response body.
-        return Response(status_code=202)
-
-    if method == "initialize":
-        requested = params.get("protocolVersion")
-        protocol = requested if requested in MCP_SUPPORTED_PROTOCOLS else MCP_DEFAULT_PROTOCOL
-        response = _rpc_result(request_id, {
-            "protocolVersion": protocol,
-            "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "myglico", "title": "MyGlico", "version": "1.0.0"},
-            "instructions": (
-                "MyGlico glucose log for the token owner. Always show an extracted "
-                "reading (value, time, context) to the user and get explicit "
-                "confirmation before calling myglico_register_glucose. Health data: "
-                "only ever show it to the account owner."
-            ),
-        })
-        response.headers["MCP-Protocol-Version"] = protocol
-        return response
-    if method == "ping":
-        return _rpc_result(request_id, {})
-    if method == "tools/list":
-        return _rpc_result(request_id, {"tools": MCP_TOOLS})
-    if method == "tools/call":
-        name = params.get("name")
-        arguments = params.get("arguments")
-        if arguments is None:
-            arguments = {}
-        if not isinstance(name, str) or not isinstance(arguments, dict):
+        params = payload.get("params")
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
             return _rpc_error(request_id, -32602, "Invalid params")
-        if name not in {tool["name"] for tool in MCP_TOOLS}:
-            return _rpc_error(request_id, -32602, f"Unknown tool: {name}")
+
         try:
-            result = _call_tool(db, principal, name, arguments)
+            principal = svc.resolve_token(request, db)
         except HTTPException as exc:
-            db.rollback()
-            return _rpc_result(request_id, _tool_error(str(exc.detail)))
-        return _rpc_result(request_id, _tool_result(result))
-    return _rpc_error(request_id, -32601, f"Method not found: {method}")
+            headers = dict(exc.headers or {})
+            return _rpc_error(
+                request_id, -32001, str(exc.detail), status=exc.status_code, headers=headers
+            )
+
+        if is_notification:
+            # notifications/initialized and any other notification: no response body.
+            return Response(status_code=202)
+
+        if method == "initialize":
+            requested = params.get("protocolVersion")
+            protocol = requested if requested in MCP_SUPPORTED_PROTOCOLS else MCP_DEFAULT_PROTOCOL
+            response = _rpc_result(request_id, {
+                "protocolVersion": protocol,
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": "myglico", "title": "MyGlico", "version": "1.0.0"},
+                "instructions": (
+                    "MyGlico glucose log for the token owner. Always show an extracted "
+                    "reading (value, time, context) to the user and get explicit "
+                    "confirmation before calling myglico_register_glucose. Health data: "
+                    "only ever show it to the account owner."
+                ),
+            })
+            response.headers["MCP-Protocol-Version"] = protocol
+            return response
+        if method == "ping":
+            return _rpc_result(request_id, {})
+        if method == "tools/list":
+            return _rpc_result(request_id, {"tools": MCP_TOOLS})
+        if method == "tools/call":
+            name = params.get("name")
+            arguments = params.get("arguments")
+            if arguments is None:
+                arguments = {}
+            if not isinstance(name, str) or not isinstance(arguments, dict):
+                return _rpc_error(request_id, -32602, "Invalid params")
+            if name not in {tool["name"] for tool in MCP_TOOLS}:
+                return _rpc_error(request_id, -32602, f"Unknown tool: {name}")
+            try:
+                result = _call_tool(db, principal, name, arguments)
+            except ValidationError:
+                return _rpc_error(request_id, -32602, "Invalid params")
+            except HTTPException as exc:
+                db.rollback()
+                return _rpc_result(request_id, _tool_error(str(exc.detail)))
+            return _rpc_result(request_id, _tool_result(result))
+        return _rpc_error(request_id, -32601, f"Method not found: {method}")
+    except Exception:
+        db.rollback()
+        return _rpc_error(request_id, -32603, "Internal error", status=500)

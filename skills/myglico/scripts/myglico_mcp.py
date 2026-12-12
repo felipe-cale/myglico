@@ -192,22 +192,29 @@ class Client:
         info = self.call_tool("myglico_report_pdf", arguments)
         download_path = str(info.get("download_path") or "")
         parsed = urllib.parse.urlsplit(download_path)
-        if parsed.scheme or parsed.netloc or not parsed.path.startswith("/api/integration/"):
+        if parsed.scheme or parsed.netloc or parsed.path != "/api/integration/report.pdf":
             raise MyGlicoError("MyGlico returned an unexpected report download path")
         path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
         _status, headers, raw = self._request("GET", path)
         if not raw.startswith(b"%PDF"):
             raise MyGlicoError("report download did not return a PDF")
-        filename = Path(str(info.get("filename") or "myglico-report.pdf")).name
+        raw_name = info.get("filename")
+        filename = Path(str(raw_name if raw_name is not None else "myglico-report.pdf")).name
+        if not filename or filename in {".", ".."}:
+            raise MyGlicoError("MyGlico returned an invalid report filename")
         destination = Path(out) if out else Path.cwd() / filename
-        if destination.exists() and not force:
-            raise MyGlicoError(f"{destination} already exists; pass --force to overwrite")
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(raw)
+        flags = os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if force else os.O_EXCL)
         try:
-            destination.chmod(0o600)
-        except OSError:
-            pass
+            fd = os.open(destination, flags, 0o600)
+        except FileExistsError as exc:
+            raise MyGlicoError(f"{destination} already exists; pass --force to overwrite") from exc
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+            try:
+                os.fchmod(handle.fileno(), 0o600)
+            except (AttributeError, OSError):
+                pass
         return {
             "filename": filename,
             "path": str(destination),
@@ -277,8 +284,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    client = Client(args.base_url, auth=args.auth)
     try:
+        client = Client(args.base_url, auth=args.auth)
         if args.command == "discovery":
             result = client.discovery()
         elif args.command == "tools":

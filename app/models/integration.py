@@ -43,14 +43,14 @@ class IntegrationToken(Base):
         ForeignKey("user_accounts.id", ondelete="CASCADE"), nullable=False, index=True
     )
     patient_id: Mapped[str] = mapped_column(
-        ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("patients.id", ondelete="CASCADE"), nullable=False
     )
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     # Client-generated idempotency key for token creation (double-submit safe).
     client_request_id: Mapped[str | None] = mapped_column(String(36))
     # Display-only fragment (e.g. "myglico_pat_AbCd1234"); never enough to auth.
     token_prefix: Mapped[str] = mapped_column(String(32), nullable=False)
-    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     scopes: Mapped[list] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(_DATETIME, default=_now, nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(_DATETIME, index=True)
@@ -80,7 +80,7 @@ class IntegrationIdempotencyRecord(Base):
         ForeignKey("integration_tokens.id", ondelete="CASCADE"), nullable=False, index=True
     )
     patient_id: Mapped[str] = mapped_column(
-        ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("patients.id", ondelete="CASCADE"), nullable=False
     )
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
     request_hash: Mapped[str] = mapped_column(String(64), nullable=False)

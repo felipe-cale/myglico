@@ -29,6 +29,7 @@ from app.core.patient_time import (
     resolve_timezone,
 )
 from app.core.config import get_settings
+from app.core.crypto import _key_from_hex
 from app.core.rate_limit import consume as consume_rate_limit
 from app.models.entities import (
     GlucoseRecord, GlucoseRecordSource, Patient, ProvenanceEvent, UserAccount,
@@ -87,16 +88,15 @@ def token_hash(plaintext: str) -> str:
     """HMAC the token with the lookup key when configured, else SHA-256.
 
     The token carries 256 bits of entropy either way; the HMAC keeps a
-    database leak from becoming an offline guessing oracle.
+    database leak from becoming an offline guessing oracle. When a key is
+    configured, it must be valid (never silently degrade to plain SHA-256).
     """
     key = get_settings().lookup_hmac_key
-    if key:
-        try:
-            return hmac.new(
-                bytes.fromhex(key), plaintext.encode("utf-8"), hashlib.sha256
-            ).hexdigest()
-        except ValueError:
-            pass
+    if key is not None and key != "":
+        raw_key = _key_from_hex(key, "MYGLICO_LOOKUP_HMAC_KEY")
+        return hmac.new(
+            raw_key, plaintext.encode("utf-8"), hashlib.sha256
+        ).hexdigest()
     return hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
 
 
@@ -163,6 +163,9 @@ def create_token(
 ) -> tuple[IntegrationToken, str]:
     if account.is_demo:
         raise HTTPException(status_code=403, detail="demo_account_cannot_create_tokens")
+    clean_name = name.strip()
+    if not clean_name or len(clean_name) > 80:
+        raise HTTPException(status_code=422, detail="invalid_token_name")
     if client_request_id is not None:
         existing = db.scalar(select(IntegrationToken).where(
             IntegrationToken.user_account_id == account.id,
@@ -193,7 +196,7 @@ def create_token(
     token = IntegrationToken(
         user_account_id=account.id,
         patient_id=patient.id,
-        name=name.strip(),
+        name=clean_name,
         client_request_id=client_request_id,
         token_prefix=plaintext[:20],
         token_hash=token_hash(plaintext),
@@ -226,31 +229,28 @@ def _bearer_value(request: Request) -> str | None:
     return value.strip()
 
 
-def resolve_token(request: Request, db: Session) -> TokenPrincipal:
-    """Authenticate a Bearer integration token or raise 401/429."""
-    ip_address = request.client.host if request.client else "unknown"
-    plaintext = _bearer_value(request)
-    if not plaintext or not _TOKEN_RE.fullmatch(plaintext):
-        # Rate-limit malformed attempts by IP before rejecting them.
-        allowed, retry_after = consume_rate_limit(
-            "integration_api", ip_address, "malformed_bearer"
-        )
-        if not allowed:
-            raise HTTPException(
-                status_code=429, detail="rate_limited",
-                headers={"Retry-After": str(retry_after)},
-            )
-        raise HTTPException(
-            status_code=401, detail="invalid_token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    hashed = token_hash(plaintext)
-    allowed, retry_after = consume_rate_limit("integration_api", ip_address, hashed[:32])
+def _consume_auth_failure(ip_address: str) -> None:
+    allowed, retry_after = consume_rate_limit(
+        "integration_auth_fail", ip_address, ip_address
+    )
     if not allowed:
         raise HTTPException(
             status_code=429, detail="rate_limited",
             headers={"Retry-After": str(retry_after)},
         )
+
+
+def resolve_token(request: Request, db: Session) -> TokenPrincipal:
+    """Authenticate a Bearer integration token or raise 401/429."""
+    ip_address = request.client.host if request.client else "unknown"
+    plaintext = _bearer_value(request)
+    if not plaintext or not _TOKEN_RE.fullmatch(plaintext):
+        _consume_auth_failure(ip_address)
+        raise HTTPException(
+            status_code=401, detail="invalid_token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    hashed = token_hash(plaintext)
     now = datetime.utcnow()
     token = db.scalar(
         select(IntegrationToken).where(IntegrationToken.token_hash == hashed)
@@ -260,6 +260,7 @@ def resolve_token(request: Request, db: Session) -> TokenPrincipal:
         or token.revoked_at is not None
         or (token.expires_at is not None and token.expires_at <= now)
     ):
+        _consume_auth_failure(ip_address)
         raise HTTPException(
             status_code=401, detail="invalid_token",
             headers={"WWW-Authenticate": "Bearer"},
@@ -273,9 +274,16 @@ def resolve_token(request: Request, db: Session) -> TokenPrincipal:
         or patient is None
         or patient.user_account_id != account.id
     ):
+        _consume_auth_failure(ip_address)
         raise HTTPException(
             status_code=401, detail="invalid_token",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+    allowed, retry_after = consume_rate_limit("integration_api", ip_address, token.id)
+    if not allowed:
+        raise HTTPException(
+            status_code=429, detail="rate_limited",
+            headers={"Retry-After": str(retry_after)},
         )
     # Throttled telemetry: at most one write per hour, via a direct UPDATE,
     # and a telemetry failure must never fail the clinical operation.
@@ -330,13 +338,45 @@ def me_payload(principal: TokenPrincipal) -> dict[str, Any]:
     }
 
 
-def serialize_reading(db: Session, record: GlucoseRecord, patient: Patient) -> dict[str, Any]:
-    source = db.scalar(
+_UNSET = object()
+
+
+def _latest_sources_by_record_id(db: Session, record_ids: list[str]) -> dict[str, str]:
+    if not record_ids:
+        return {}
+    rows = db.scalars(
         select(GlucoseRecordSource)
-        .where(GlucoseRecordSource.glucose_record_id == record.id)
-        .order_by(GlucoseRecordSource.entered_at.desc(), GlucoseRecordSource.id.desc())
-        .limit(1)
-    )
+        .where(GlucoseRecordSource.glucose_record_id.in_(record_ids))
+        .order_by(
+            GlucoseRecordSource.glucose_record_id,
+            GlucoseRecordSource.entered_at.desc(),
+            GlucoseRecordSource.id.desc(),
+        )
+    ).all()
+    latest: dict[str, str] = {}
+    for row in rows:
+        if row.glucose_record_id not in latest:
+            latest[row.glucose_record_id] = row.source_type
+    return latest
+
+
+def serialize_reading(
+    db: Session,
+    record: GlucoseRecord,
+    patient: Patient,
+    *,
+    source_type: Any = _UNSET,
+) -> dict[str, Any]:
+    if source_type is _UNSET:
+        source = db.scalar(
+            select(GlucoseRecordSource)
+            .where(GlucoseRecordSource.glucose_record_id == record.id)
+            .order_by(GlucoseRecordSource.entered_at.desc(), GlucoseRecordSource.id.desc())
+            .limit(1)
+        )
+        resolved_source = source.source_type if source else None
+    else:
+        resolved_source = source_type
     return {
         "id": record.id,
         "measured_at": patient_local_datetime(record.measured_at, patient.timezone).isoformat(),
@@ -346,7 +386,7 @@ def serialize_reading(db: Session, record: GlucoseRecord, patient: Patient) -> d
         "unit": "mg/dL",
         "context_label": record.context_label,
         "notes": record.notes,
-        "source_type": source.source_type if source else None,
+        "source_type": resolved_source,
     }
 
 
@@ -377,8 +417,12 @@ def register_glucose(
         raise HTTPException(status_code=422, detail="glucose_out_of_range")
     if source not in SOURCES:
         raise HTTPException(status_code=422, detail="invalid_source")
-    if not idempotency_key or len(idempotency_key) > 128:
+    if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 128:
         raise HTTPException(status_code=422, detail="invalid_idempotency_key")
+    if context_label is not None and (not isinstance(context_label, str) or len(context_label) > 80):
+        raise HTTPException(status_code=422, detail="invalid_context_label")
+    if notes is not None and (not isinstance(notes, str) or len(notes) > 2000):
+        raise HTTPException(status_code=422, detail="invalid_notes")
 
     context_label = context_label.strip() if context_label else None
     notes = notes.strip() if notes else None
@@ -550,10 +594,16 @@ def list_readings(
         .order_by(GlucoseRecord.measured_at.desc(), GlucoseRecord.id.desc())
         .limit(limit)
     ).all()
+    sources = _latest_sources_by_record_id(db, [record.id for record in records])
     return {
         "period": _period_payload(principal.patient, start, end),
         "count": len(records),
-        "readings": [serialize_reading(db, record, principal.patient) for record in records],
+        "readings": [
+            serialize_reading(
+                db, record, principal.patient, source_type=sources.get(record.id)
+            )
+            for record in records
+        ],
     }
 
 

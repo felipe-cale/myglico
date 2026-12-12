@@ -37,12 +37,7 @@ def csrf_token(session_token: str) -> str:
     return hmac.new(bytes.fromhex(key), ("glico-csrf:" + session_token).encode(), hashlib.sha256).hexdigest()
 
 
-def require_csrf(request: Request, principal: SessionPrincipal) -> None:
-    supplied = request.headers.get("x-myglico-csrf", "")
-    cookie = request.cookies.get("myglico_session", "")
-    origin = request.headers.get("origin")
-    referer = request.headers.get("referer")
-    source = origin or referer
+def is_same_origin(request: Request, source: str | None) -> bool:
     expected = urlsplit(str(request.base_url))
     expected_scheme = expected.scheme
     if get_settings().trust_forwarded_proto:
@@ -50,9 +45,19 @@ def require_csrf(request: Request, principal: SessionPrincipal) -> None:
         if forwarded in {"http", "https"}:
             expected_scheme = forwarded
     actual = urlsplit(source or "")
-    same_origin = (actual.scheme in {"https", "http"}
-                   and actual.scheme == expected_scheme
-                   and actual.netloc.lower() == expected.netloc.lower())
+    return (
+        actual.scheme in {"https", "http"}
+        and actual.scheme == expected_scheme
+        and actual.netloc.lower() == expected.netloc.lower()
+    )
+
+
+def require_csrf(request: Request, principal: SessionPrincipal) -> None:
+    supplied = request.headers.get("x-myglico-csrf", "")
+    cookie = request.cookies.get("myglico_session", "")
+    origin = request.headers.get("origin")
+    referer = request.headers.get("referer")
+    same_origin = is_same_origin(request, origin or referer)
     if not same_origin or not secrets.compare_digest(supplied, csrf_token(cookie)):
         raise HTTPException(status_code=403, detail="csrf_failed")
     if principal.session.id != cookie:
