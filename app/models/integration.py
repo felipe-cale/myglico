@@ -43,7 +43,7 @@ class IntegrationToken(Base):
         ForeignKey("user_accounts.id", ondelete="CASCADE"), nullable=False, index=True
     )
     patient_id: Mapped[str] = mapped_column(
-        ForeignKey("patients.id", ondelete="CASCADE"), nullable=False
+        ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True
     )
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     # Client-generated idempotency key for token creation (double-submit safe).

@@ -204,7 +204,12 @@ class Client:
             raise MyGlicoError("MyGlico returned an invalid report filename")
         destination = Path(out) if out else Path.cwd() / filename
         destination.parent.mkdir(parents=True, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if force else os.O_EXCL)
+        flags = (
+            os.O_WRONLY
+            | os.O_CREAT
+            | getattr(os, "O_BINARY", 0)
+            | (os.O_TRUNC if force else os.O_EXCL)
+        )
         try:
             fd = os.open(destination, flags, 0o600)
         except FileExistsError as exc:
