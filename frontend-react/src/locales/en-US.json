@@ -1269,44 +1269,67 @@
     "home": "Go to the start"
   },
   "whatsappAssistant": {
-    "title": "Muse on WhatsApp",
-    "subtitle": "Log your glucose by photo, voice note, or text on WhatsApp, check your history, and request your PDF report — always with your confirmation before saving.",
-    "ctaPrimary": "Create token in Integrations",
-    "ctaSecondaryGlico": "Open Glico Assistant",
-    "glicoDiffNote": "Glico Assistant works right here inside MyGlico. Muse WhatsApp brings the same care into your WhatsApp chat using a personal token.",
-    "patientOnlyNote": "Muse WhatsApp personal tokens are for patient accounts only. Doctor accounts cannot create tokens or log readings through this integration.",
+    "title": "MyGlico on WhatsApp, with Muse",
+    "subtitle": "Log your glucose by chatting on WhatsApp — no need to open the app for every reading.",
+    "heroCta": "Start now",
+    "heroNote": "Nothing is saved without your “yes”",
+    "heroImageAlt": "Illustration of the Glico mascot shaking hands with the Muse assistant, representing the partnership between MyGlico and WhatsApp",
+    "glicoDiffNote": "Prefer chatting right here? Glico Assistant remains available inside MyGlico with the same care.",
+    "patientOnlyNote": "WhatsApp logging is available for patient accounts only. Doctor accounts follow linked patients directly from the MyGlico dashboard.",
     "prompt": {
-      "title": "Ready-to-send message for Muse",
-      "description": "Copy this message and send it in your WhatsApp chat with Muse to install the integration and start connecting.",
+      "title": "Start now in 3 simple steps",
+      "description": "Copy the ready-to-send message below, paste it into your WhatsApp chat with Muse, and follow its guidance to connect your account.",
       "textareaLabel": "Ready-to-send message to copy and paste into Muse on WhatsApp",
       "message": "I want to connect my MyGlico account. Read the official instructions at {{url}}, install the MyGlico skill with its files, and guide me to sign in to my account and create my personal token on the secure page (I will never send a token or password here in the chat).",
       "copy": "Copy message",
       "copied": "Copied!",
       "copiedFeedback": "Message copied to clipboard.",
-      "hint": "Paste it into Muse on WhatsApp; if copying does not work, tap the box and copy manually."
+      "hint": "If you prefer, tap the box above to select and copy the text manually.",
+      "reassurance": "You authorize access from your account and can turn it off anytime in",
+      "manageLink": "Integrations"
+    },
+    "steps": {
+      "items": {
+        "copyPrompt": {
+          "title": "Copy the ready-to-send message",
+          "body": "Tap “Copy message” below."
+        },
+        "sendToMuse": {
+          "title": "Paste it into Muse on WhatsApp",
+          "body": "Open your chat with Muse on WhatsApp, paste the text, and send it."
+        },
+        "followMuse": {
+          "title": "Follow its guidance",
+          "body": "Muse will walk you through signing in and confirming the connection safely."
+        }
+      }
     },
     "whatIs": {
-      "title": "What you can do on WhatsApp",
-      "description": "Use Muse on WhatsApp day to day without opening the browser for every reading.",
+      "title": "What you can do day to day on WhatsApp",
+      "description": "From a quick reading log to a report for your next appointment, everything happens in a natural conversation.",
       "items": {
         "photo": {
           "title": "Meter photo",
-          "body": "Send a clear photo of your glucose meter screen. Muse reads the value and asks you to confirm before saving."
+          "body": "Just checked your glucose? Send a photo of your meter screen. Muse reads the number for you right away."
         },
         "voiceText": {
-          "title": "Voice note or text message",
-          "body": "Speak or type the reading and when you measured. Nothing is saved to MyGlico until you confirm."
+          "title": "Voice note or text your way",
+          "body": "Prefer speaking or typing? Just say something like “142 before breakfast” and it captures the value and timing."
         },
-        "historyReport": {
-          "title": "History, summary, and PDF report",
-          "body": "Check recent readings, view a period summary, or request your clinical PDF report for a custom period or the last 3 months."
+        "history": {
+          "title": "History and summary in chat",
+          "body": "Ask how your week went or check recent readings without hunting through screens or spreadsheets."
+        },
+        "report": {
+          "title": "PDF report for your doctor",
+          "body": "Heading to a visit? Ask for your clinical PDF report for a custom period or the last 3 months right in chat."
         }
       },
-      "confirmationNote": "Important rule: no reading is saved automatically. The assistant always shows what it understood and waits for your confirmation."
+      "confirmationNote": "Complete peace of mind: no reading is saved to your history without your “yes.” Muse always shows what it understood before recording."
     },
     "examples": {
-      "title": "Example messages",
-      "description": "Real requests you can send on WhatsApp once your account is connected.",
+      "title": "See how easy it is to chat",
+      "description": "Real examples of what you can ask Muse once your account is connected.",
       "chatAriaLabel": "Example conversation with Muse on WhatsApp",
       "userLabel": "You",
       "assistantLabel": "Muse",
@@ -1326,80 +1349,45 @@
         "assistant": "I generated your clinical PDF report for the last 3 months. Here is the file."
       }
     },
-    "steps": {
-      "title": "How to connect step by step",
-      "description": "Connection uses a personal token you create here in MyGlico.",
-      "openIntegrationsLink": "Go to Integrations",
-      "items": {
-        "copyPrompt": {
-          "title": "Copy the ready-to-send message",
-          "body": "Use the “Copy message” button above (or select and copy the text from the box manually)."
-        },
-        "sendToMuse": {
-          "title": "Paste and send it to Muse on WhatsApp",
-          "body": "Open your chat with the Muse assistant on WhatsApp, paste the message, and send it."
-        },
-        "signIn": {
-          "title": "Sign in to your patient account",
-          "body": "When the assistant asks, sign in to your MyGlico patient account."
-        },
-        "createToken": {
-          "title": "Create a personal token in Integrations",
-          "body": "Open the Integrations page, name your token, and select only the scopes you need (read, write, or report)."
-        },
-        "pasteToken": {
-          "title": "Paste only on the secure page and confirm your details",
-          "body": "Paste the token only on the secure connection page the assistant opens — never in the WhatsApp chat. Then confirm your name and time zone."
-        }
-      }
-    },
     "security": {
-      "title": "Security and control over your data",
-      "description": "You choose what the assistant can access and can revoke access at any time.",
-      "neverShareTitle": "Never send your token or password in the chat",
-      "neverShareBody": "Your personal token should only be pasted into the secure connection page shown by the assistant. Never type your password or paste the token as a WhatsApp message.",
+      "title": "Safety and peace of mind first",
+      "description": "Muse works alongside MyGlico while keeping you in full control of your data.",
+      "neverShareTitle": "Never send your password or access code in chat",
+      "neverShareBody": "When connecting your account, Muse opens a dedicated secure page for that step. Never type your password inside the WhatsApp chat.",
       "items": {
-        "shownOnce": {
-          "title": "Token shown once",
-          "body": "When you create a token in Integrations, it is displayed only once and stored solely as a hash."
-        },
-        "minScopes": {
-          "title": "Minimal scopes and expiration",
-          "body": "Pick only the permissions you need and set an expiration window. You can revoke any token immediately in Integrations."
-        },
         "confirmBeforeSave": {
-          "title": "Confirmation before saving",
-          "body": "Muse never writes a reading on its own: it shows the extracted details and saves only after you confirm."
+          "title": "Nothing is saved without your “yes”",
+          "body": "Muse always repeats the value and timing of the reading and only saves to MyGlico after you confirm."
         },
         "patientOnly": {
-          "title": "Your own patient data only",
-          "body": "The token grants access strictly to your own patient account data in MyGlico."
+          "title": "Your data is yours alone",
+          "body": "The connection accesses only your own patient account. Doctors and third parties cannot enter through it."
+        },
+        "disconnectAnytime": {
+          "title": "Disconnect whenever you want",
+          "body": "Changed your mind or switched phones? You can end the connection anytime in Integrations."
         }
       }
     },
     "faq": {
       "title": "Quick questions",
-      "description": "Common questions before you start using Muse on WhatsApp.",
+      "description": "Straightforward answers before you get started.",
       "items": {
-        "installFallback": {
-          "question": "What if Muse says it cannot open the link or install?",
-          "answer": "If the assistant cannot download the files or run the automatic installation, it should tell you clearly without asking for your token in chat. In that case, install the skills/myglico folder manually from the official MyGlico repository or use Glico Assistant right here in the browser."
-        },
         "doctorUse": {
-          "question": "Can my doctor use this integration?",
-          "answer": "No. The personal token belongs strictly to the patient account and accesses only your own records. To share data with your doctor, use patient-doctor links or send the PDF report."
+          "question": "Can my doctor use this WhatsApp chat?",
+          "answer": "No. The WhatsApp connection is strictly for your patient account. To follow your progress, your doctor continues using the MyGlico dashboard or the PDF report you share."
         },
         "hiLo": {
           "question": "What if my meter shows HI or LO?",
-          "answer": "HI and LO mean the reading was above or below your meter's measurable range, not an exact mg/dL number. Follow your care plan and do not confirm a guessed numeric value."
+          "answer": "HI and LO mean the reading was above or below your meter's measurable range, not an exact number. Follow your doctor's guidance and do not try to guess a value to log."
         },
         "units": {
           "question": "My meter uses mmol/L instead of mg/dL. What should I do?",
-          "answer": "MyGlico stores readings in mg/dL. If your meter is set to mmol/L, check the unit before confirming so wrong values are not saved to your dashboard."
+          "answer": "MyGlico stores readings in mg/dL. If your meter is set to mmol/L, check the unit when Muse asks you to confirm so the wrong number isn't saved."
         },
-        "expiredOrRevoked": {
-          "question": "What if my token expires or gets revoked?",
-          "answer": "Go to Integrations, create a new personal token, and paste it again on the secure connection page shown by Muse on WhatsApp."
+        "installFallback": {
+          "question": "What if Muse cannot connect on the first try?",
+          "answer": "Make sure you copied the full message using the button above and try sending it again. If it still doesn't connect, you can use Glico Assistant right here inside MyGlico."
         }
       }
     }
