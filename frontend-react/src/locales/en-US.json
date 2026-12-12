@@ -1275,6 +1275,16 @@
     "ctaSecondaryGlico": "Open Glico Assistant",
     "glicoDiffNote": "Glico Assistant works right here inside MyGlico. Muse WhatsApp brings the same care into your WhatsApp chat using a personal token.",
     "patientOnlyNote": "Muse WhatsApp personal tokens are for patient accounts only. Doctor accounts cannot create tokens or log readings through this integration.",
+    "prompt": {
+      "title": "Ready-to-send message for Muse",
+      "description": "Copy this message and send it in your WhatsApp chat with Muse to install the integration and start connecting.",
+      "textareaLabel": "Ready-to-send message to copy and paste into Muse on WhatsApp",
+      "message": "I want to connect my MyGlico account. Read the official instructions at {{url}}, install the MyGlico skill with its files, and guide me to sign in to my account and create my personal token on the secure page (I will never send a token or password here in the chat).",
+      "copy": "Copy message",
+      "copied": "Copied!",
+      "copiedFeedback": "Message copied to clipboard.",
+      "hint": "Paste it into Muse on WhatsApp; if copying does not work, tap the box and copy manually."
+    },
     "whatIs": {
       "title": "What you can do on WhatsApp",
       "description": "Use Muse on WhatsApp day to day without opening the browser for every reading.",
@@ -1321,13 +1331,13 @@
       "description": "Connection uses a personal token you create here in MyGlico.",
       "openIntegrationsLink": "Go to Integrations",
       "items": {
-        "openMuse": {
-          "title": "Open Muse on WhatsApp",
-          "body": "Start or open your chat with the Muse assistant directly in WhatsApp."
+        "copyPrompt": {
+          "title": "Copy the ready-to-send message",
+          "body": "Use the “Copy message” button above (or select and copy the text from the box manually)."
         },
-        "sayKeyword": {
-          "title": "Send “myglico”",
-          "body": "Type “myglico” in the chat so the assistant recognizes that you want to connect your account."
+        "sendToMuse": {
+          "title": "Paste and send it to Muse on WhatsApp",
+          "body": "Open your chat with the Muse assistant on WhatsApp, paste the message, and send it."
         },
         "signIn": {
           "title": "Sign in to your patient account",
@@ -1371,6 +1381,10 @@
       "title": "Quick questions",
       "description": "Common questions before you start using Muse on WhatsApp.",
       "items": {
+        "installFallback": {
+          "question": "What if Muse says it cannot open the link or install?",
+          "answer": "If the assistant cannot download the files or run the automatic installation, it should tell you clearly without asking for your token in chat. In that case, install the skills/myglico folder manually from the official MyGlico repository or use Glico Assistant right here in the browser."
+        },
         "doctorUse": {
           "question": "Can my doctor use this integration?",
           "answer": "No. The personal token belongs strictly to the patient account and accesses only your own records. To share data with your doctor, use patient-doctor links or send the PDF report."

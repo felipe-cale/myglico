@@ -9,6 +9,10 @@ description: Use when the user mentions MyGlico, myglico, glicemia, glucose read
 - Use the helper at `scripts/myglico_mcp.py` beside this skill, called by its full path, for every MyGlico operation. It speaks MCP to `POST /api/mcp` and downloads the PDF over REST with the same Bearer token.
 - Never ask for, accept, print, log or store the token in chat, files, command arguments or environment files. If the user pastes a token in chat anyway, do not repeat or save it; tell them to revoke it at /integrations and create a new one through the secure flow. In Muse the token lives in the secure `custom.myglico` connection. Outside Muse it comes from the `MYGLICO_TOKEN` environment variable injected by a secret store.
 
+## Installation
+
+If this skill is not yet installed locally, follow https://raw.githubusercontent.com/felipe-cale/myglico/main/skills/myglico/INSTALL.md to download `SKILL.md` and `scripts/myglico_mcp.py` into `<skills-dir>/myglico/`, validate `discovery`, and proceed to **Connect the account**.
+
 ## Connect the account
 
 - Run `python3 <skill-dir>/scripts/myglico_mcp.py discovery` first when setup state is unknown. It needs no auth and confirms the instance, token page, MCP endpoint, scopes and tools.

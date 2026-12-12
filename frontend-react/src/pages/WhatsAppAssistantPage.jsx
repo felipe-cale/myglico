@@ -1,13 +1,15 @@
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../contexts/AuthContext";
 import useDocumentTitle from "../hooks/useDocumentTitle";
 
+const INSTALL_GUIDE_URL = "https://raw.githubusercontent.com/felipe-cale/myglico/main/skills/myglico/INSTALL.md";
 const CAPABILITY_KEYS = ["photo", "voiceText", "historyReport"];
 const EXAMPLE_KEYS = ["photo", "text", "report"];
-const STEP_KEYS = ["openMuse", "sayKeyword", "signIn", "createToken", "pasteToken"];
+const STEP_KEYS = ["copyPrompt", "sendToMuse", "signIn", "createToken", "pasteToken"];
 const SECURITY_KEYS = ["shownOnce", "minScopes", "confirmBeforeSave", "patientOnly"];
-const FAQ_KEYS = ["doctorUse", "hiLo", "units", "expiredOrRevoked"];
+const FAQ_KEYS = ["installFallback", "doctorUse", "hiLo", "units", "expiredOrRevoked"];
 
 function ChevronIcon() {
   return (
@@ -30,10 +32,37 @@ function ShieldAlertIcon() {
 export default function WhatsAppAssistantPage() {
   const { t } = useTranslation();
   const { session } = useAuth();
+  const [copied, setCopied] = useState(false);
+  const promptInputRef = useRef(null);
+  const copyTimeoutRef = useRef(null);
   useDocumentTitle(t("documentTitle.whatsappAssistant"));
 
   const isPatient = Boolean(session?.patient?.id);
   const glicoEnabled = Boolean(session?.glicoEnabled);
+  const promptMessage = t("whatsappAssistant.prompt.message", { url: INSTALL_GUIDE_URL });
+
+  useEffect(() => () => {
+    if (copyTimeoutRef.current) {
+      window.clearTimeout(copyTimeoutRef.current);
+    }
+  }, []);
+
+  async function copyPrompt() {
+    try {
+      await navigator.clipboard.writeText(promptMessage);
+      setCopied(true);
+      if (copyTimeoutRef.current) {
+        window.clearTimeout(copyTimeoutRef.current);
+      }
+      copyTimeoutRef.current = window.setTimeout(() => {
+        setCopied(false);
+      }, 2600);
+    } catch {
+      setCopied(false);
+      promptInputRef.current?.focus();
+      promptInputRef.current?.select();
+    }
+  }
 
   return (
     <div className="react-page react-wa-page">
@@ -56,11 +85,42 @@ export default function WhatsAppAssistantPage() {
         ) : null}
       </header>
 
-      {!isPatient ? (
+      {isPatient ? (
+        <section className="react-panel react-panel--wide react-wa__prompt-panel" aria-labelledby="wa-prompt-heading">
+          <div className="react-panel__header">
+            <div className="react-panel__header-copy">
+              <h2 id="wa-prompt-heading">{t("whatsappAssistant.prompt.title")}</h2>
+              <p>{t("whatsappAssistant.prompt.description")}</p>
+            </div>
+          </div>
+
+          <div className="react-wa__prompt-box">
+            <textarea
+              ref={promptInputRef}
+              className="react-wa__prompt-input"
+              value={promptMessage}
+              readOnly
+              rows={4}
+              aria-label={t("whatsappAssistant.prompt.textareaLabel")}
+              onFocus={(event) => event.target.select()}
+              onClick={(event) => event.target.select()}
+            />
+            <div className="react-wa__prompt-actions">
+              <button type="button" className="react-button" onClick={copyPrompt}>
+                {copied ? t("whatsappAssistant.prompt.copied") : t("whatsappAssistant.prompt.copy")}
+              </button>
+              <span className="react-wa__prompt-hint">{t("whatsappAssistant.prompt.hint")}</span>
+              <span className="react-wa__sr-status" role="status" aria-live="polite">
+                {copied ? t("whatsappAssistant.prompt.copiedFeedback") : ""}
+              </span>
+            </div>
+          </div>
+        </section>
+      ) : (
         <div className="react-wa__notice" role="note">
           <p>{t("whatsappAssistant.patientOnlyNote")}</p>
         </div>
-      ) : null}
+      )}
 
       <section className="react-panel react-panel--wide" aria-labelledby="wa-what-is-heading">
         <div className="react-panel__header">

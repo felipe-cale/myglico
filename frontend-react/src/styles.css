@@ -4696,6 +4696,60 @@ small {
   line-height: var(--type-body-sm-lh);
 }
 
+.react-wa__prompt-panel {
+  border-color: var(--tint-blue-18);
+}
+
+.react-wa__prompt-box {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.react-wa__prompt-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  padding: var(--space-4);
+  border-radius: 20px;
+  border: 1px solid var(--react-border);
+  background: var(--react-bg);
+  color: var(--react-text);
+  font-family: var(--font-body);
+  font-size: var(--type-body);
+  line-height: var(--type-body-lh);
+}
+
+.react-wa__prompt-input:focus-visible {
+  outline: none;
+  border-color: var(--react-blue);
+  box-shadow: var(--focus-ring);
+}
+
+.react-wa__prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.react-wa__prompt-hint {
+  color: var(--react-muted);
+  font-size: var(--type-body-sm);
+  line-height: var(--type-body-sm-lh);
+}
+
+.react-wa__sr-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .react-wa__overview-grid {
   display: grid;
   gap: var(--space-6);
@@ -4976,7 +5030,8 @@ small {
 }
 
 @media (max-width: 640px) {
-  .react-wa-page .react-page-header .react-actions .react-button {
+  .react-wa-page .react-page-header .react-actions .react-button,
+  .react-wa__prompt-actions .react-button {
     width: 100%;
     justify-content: center;
   }
