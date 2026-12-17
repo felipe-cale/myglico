@@ -48,6 +48,9 @@ MAX_CONNECT_TIMEOUT = 1800.0
 MIN_CONNECT_REMOTE_INTERVAL = 1.0
 MAX_CONNECT_BACKOFF_EXPONENT = 10
 DEFAULT_REQUEST_TIMEOUT = 45.0
+DEFAULT_RETRY_ATTEMPTS = 3
+DEFAULT_RETRY_BASE_DELAY = 0.5
+RETRYABLE_HTTP_STATUSES = frozenset({502, 503, 504})
 
 EXIT_CONNECTED = 0
 EXIT_ERROR = 1
@@ -157,13 +160,25 @@ def _is_transient_error(exc: MyGlicoError) -> bool:
     return False
 
 
+def _is_retryable_request_error(exc: MyGlicoError) -> bool:
+    if exc.is_network_error:
+        return True
+    return exc.status in RETRYABLE_HTTP_STATUSES
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):  # noqa: D102 - refuse redirects with auth
         raise MyGlicoError("redirect refused; verify the MyGlico endpoint")
 
 
 class Client:
-    def __init__(self, base_url: str, auth: str = "auto"):
+    def __init__(
+        self,
+        base_url: str,
+        auth: str = "auto",
+        *,
+        sleep_fn: Callable[[float], None] | None = None,
+    ):
         parsed = urllib.parse.urlsplit(base_url)
         is_local = parsed.hostname in {"127.0.0.1", "localhost"}
         if parsed.scheme != "https" and not (parsed.scheme == "http" and is_local):
@@ -186,6 +201,8 @@ class Client:
         self._request_id = 0
         self._initialized = False
         self._request_timeout_override: float | None = None
+        self._disable_request_retry = False
+        self._sleep_fn = sleep_fn
 
     # -- transport ---------------------------------------------------------
     def _authorize(self, request: urllib.request.Request) -> None:
@@ -230,16 +247,37 @@ class Client:
             "activation link, or set MYGLICO_TOKEN"
         )
 
-    def _request(self, method: str, path: str, *, body: dict | None = None,
-                 authenticated: bool = True) -> tuple[int, dict, bytes]:
-        url = self.base_url + path
-        data = json.dumps(body).encode("utf-8") if body is not None else None
+    def _sleep(self, seconds: float) -> None:
+        if self._sleep_fn is not None:
+            self._sleep_fn(seconds)
+        else:
+            time.sleep(seconds)
+
+    def _build_request(
+        self,
+        method: str,
+        url: str,
+        data: bytes | None,
+        *,
+        authenticated: bool,
+    ) -> urllib.request.Request:
         request = urllib.request.Request(url, data=data, method=method)
         request.add_header("Accept", "application/json, application/pdf")
         if data is not None:
             request.add_header("Content-Type", "application/json")
         if authenticated:
             self._authorize(request)
+        return request
+
+    def _request_once(
+        self,
+        method: str,
+        url: str,
+        data: bytes | None,
+        *,
+        authenticated: bool,
+    ) -> tuple[int, dict, bytes]:
+        request = self._build_request(method, url, data, authenticated=authenticated)
         effective_timeout = (
             self._request_timeout_override
             if self._request_timeout_override is not None
@@ -249,7 +287,17 @@ class Client:
             with self._opener.open(request, timeout=effective_timeout) as response:
                 return response.status, dict(response.headers), response.read()
         except urllib.error.HTTPError as exc:
-            raw = exc.read()
+            raw = b""
+            try:
+                raw = exc.read() or b""
+            except (
+                urllib.error.URLError,
+                http.client.HTTPException,
+                TimeoutError,
+                OSError,
+                ValueError,
+            ):
+                raw = b""
             detail = None
             try:
                 parsed = json.loads(raw.decode("utf-8", "replace"))
@@ -277,8 +325,48 @@ class Client:
                 is_network_error=True,
             ) from exc
 
-    def _json(self, method: str, path: str, *, body: dict | None = None,
-              authenticated: bool = True) -> dict:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        body: dict | None = None,
+        authenticated: bool = True,
+        retry: bool = True,
+    ) -> tuple[int, dict, bytes]:
+        url = self.base_url + path
+        # Serialize once so retries resend the exact same body byte-for-byte.
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        effective_retry = retry and not self._disable_request_retry
+        max_attempts = DEFAULT_RETRY_ATTEMPTS if effective_retry else 1
+        for attempt in range(1, max_attempts + 1):
+            try:
+                return self._request_once(
+                    method, url, data, authenticated=authenticated
+                )
+            except MyGlicoError as exc:
+                if not effective_retry or not _is_retryable_request_error(exc):
+                    raise
+                if attempt >= max_attempts:
+                    raise MyGlicoError(
+                        f"{exc} (after {max_attempts} attempts)",
+                        status=exc.status,
+                        detail=exc.detail,
+                        retry_after=exc.retry_after,
+                        is_network_error=exc.is_network_error,
+                    ) from exc
+                delay = DEFAULT_RETRY_BASE_DELAY * (2 ** (attempt - 1))
+                self._sleep(delay)
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    def _json(
+        self,
+        method: str,
+        path: str,
+        *,
+        body: dict | None = None,
+        authenticated: bool = True,
+    ) -> dict:
         _status, _headers, raw = self._request(
             method, path, body=body, authenticated=authenticated
         )
@@ -341,7 +429,12 @@ class Client:
         return self._json("GET", "/api/integration/discovery", authenticated=False)
 
     def connect_start(self) -> dict:
-        data = self._json("POST", "/api/integration/connect/start", authenticated=False)
+        previous = self._disable_request_retry
+        self._disable_request_retry = True
+        try:
+            data = self._json("POST", "/api/integration/connect/start", authenticated=False)
+        finally:
+            self._disable_request_retry = previous
         token = str(data.get("token") or "").strip()
         if not token:
             raise MyGlicoError("MyGlico did not return an activation token")
@@ -421,7 +514,12 @@ class Client:
                 DEFAULT_REQUEST_TIMEOUT, max(1.0, deadline - monotonic())
             )
             try:
-                check = self.connect_check()
+                previous = self._disable_request_retry
+                self._disable_request_retry = True
+                try:
+                    check = self.connect_check()
+                finally:
+                    self._disable_request_retry = previous
                 if isinstance(check, dict) and (
                     check.get("active") is False or check.get("connected") is False
                 ):
