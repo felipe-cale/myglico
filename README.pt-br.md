@@ -185,6 +185,20 @@ Baixe o relatório final em PDF:
   `slot_aligned` por poderem representar tempos lógicos do log em papel.
 - O MVP prioriza explicabilidade e rastreabilidade para a disciplina.
 
+## Integração por token, API REST e MCP
+
+Pacientes podem criar tokens pessoais de integração em `/integrations`
+(com confirmação da senha atual) para um agente registrar leituras de
+glicemia com a confirmação do usuário — por foto, áudio ou texto —,
+consultar leituras e resumo e baixar o relatório clínico em PDF de um
+período ou dos últimos 3 meses. O acesso é por
+`Authorization: Bearer <token>`, com escopos `glucose:write`,
+`glucose:read` e `report:read`, registro idempotente e um endpoint MCP
+remoto em `POST /api/mcp`. A skill em `skills/myglico/` guia o setup no
+Muse e em outros agentes. Detalhes, segurança e ordem de deploy
+(migration `20261013_0018` antes do deploy na Vercel) em
+[docs/integration.md](docs/integration.md).
+
 ## Implantação no Vercel
 
 Uma demonstração do MVP está disponível em

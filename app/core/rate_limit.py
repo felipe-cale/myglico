@@ -9,7 +9,10 @@ from time import monotonic
 
 
 _WINDOW_SECONDS = 60.0
-_RULES = {"login": 10, "doctor_search": 30, "doctor_link_request": 10}
+_RULES = {"login": 10, "doctor_search": 30, "doctor_link_request": 10,
+          "integration_api": 120, "integration_auth_fail": 20,
+          "integration_token_create": 20,
+          "integration_write": 60, "integration_report": 10}
 _attempts: dict[str, deque[float]] = defaultdict(deque)
 _lock = Lock()
 

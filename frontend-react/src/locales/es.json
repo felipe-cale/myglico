@@ -28,7 +28,9 @@
     "nav": {
       "overview": "Visión general",
       "myPanel": "Mi panel",
-      "assistant": "Asistente"
+      "assistant": "Asistente",
+      "integrations": "Integraciones",
+      "whatsappAssistant": "Muse WhatsApp"
     },
     "footerText": "Una experiencia pensada para seguir a las personas, reconocer cambios relevantes y apoyar decisiones con más contexto.",
     "footerDisclaimer": "MyGlico no hace diagnósticos. Las decisiones clínicas son de tu médico."
@@ -935,7 +937,9 @@
     "doctorHome": "Pacientes",
     "myPanel": "Mi panel",
     "patientDetail": "Panel del paciente",
-    "conversation": "Conversación"
+    "conversation": "Conversación",
+    "integrations": "Integraciones",
+    "whatsappAssistant": "Muse WhatsApp"
   },
   "glicoAssistant": {
     "title": "Asistente Glico",
@@ -1185,6 +1189,77 @@
     "searchPatient": "Buscar paciente…",
     "noPatientMatch": "Ningún paciente encontrado."
   },
+  "integrations": {
+    "title": "Integraciones",
+    "intro": "Crea un token personal para que tu agente (por ejemplo en Muse) registre lecturas de glucemia con tu confirmación, consulte tu historial y descargue tu informe en PDF a través de MyGlico. El token solo accede a tu cuenta de paciente.",
+    "patientOnly": "Los tokens de integración solo están disponibles para cuentas de paciente.",
+    "form": {
+      "name": "Nombre del token",
+      "namePlaceholder": "Ej.: Muse en el celular",
+      "expiry": "Vencimiento",
+      "expiryOptions": {
+        "30": "30 días",
+        "90": "90 días",
+        "365": "1 año",
+        "never": "Sin vencimiento"
+      },
+      "scopes": "Permisos",
+      "create": "Crear token",
+      "creating": "Creando…",
+      "currentPassword": "Contraseña actual",
+      "currentPasswordHint": "Confirma tu contraseña para crear un token de larga duración.",
+      "neverExpiryWarning": "Los tokens sin vencimiento no se recomiendan: si se filtran, el acceso continúa hasta que los revoques. Prefiere 90 días."
+    },
+    "scopes": {
+      "glucose:write": "registrar lecturas de glucemia (siempre tras tu confirmación)",
+      "glucose:read": "consultar lecturas y resumen",
+      "report:read": "descargar el informe clínico en PDF"
+    },
+    "errors": {
+      "nameRequired": "Dale un nombre al token para reconocer dónde se usa.",
+      "scopeRequired": "Selecciona al menos un permiso.",
+      "limitReached": "Alcanzaste el límite de tokens activos. Revoca un token antiguo para crear otro.",
+      "createFailed": "No se pudo crear el token. Inténtalo de nuevo.",
+      "revokeFailed": "No se pudo revocar el token. Inténtalo de nuevo.",
+      "passwordRequired": "Ingresa tu contraseña actual para crear el token.",
+      "invalidPassword": "La contraseña actual es incorrecta.",
+      "alreadyCreated": "Ese token ya fue creado en un intento anterior y su secreto no puede mostrarse de nuevo. Revócalo en la lista siguiente y crea otro."
+    },
+    "created": {
+      "title": "Token creado",
+      "warning": "Copia el token ahora y guárdalo en un almacén de secretos. No se mostrará de nuevo: no lo pegues en chats, archivos ni registros.",
+      "tokenLabel": "Tu nuevo token de integración",
+      "copy": "Copiar",
+      "copied": "Copiado"
+    },
+    "mcp": {
+      "title": "Conectar un cliente MCP",
+      "description": "Usa esta configuración en tu cliente MCP, reemplazando <token> por el token creado arriba. Los agentes también pueden usar la API REST en /api/integration con el mismo encabezado Authorization."
+    },
+    "list": {
+      "title": "Tus tokens",
+      "description": "Los tokens revocados o vencidos dejan de funcionar de inmediato.",
+      "empty": "Todavía no creaste ningún token de integración.",
+      "loadError": "No se pudieron cargar tus tokens.",
+      "createdAt": "Creado el {{date}}",
+      "lastUsedAt": "Último uso: {{date}}",
+      "neverUsed": "nunca",
+      "expiresAt": "Vence el {{date}}",
+      "noExpiry": "Sin vencimiento",
+      "revoke": "Revocar"
+    },
+    "status": {
+      "active": "Activo",
+      "revoked": "Revocado",
+      "expired": "Vencido"
+    },
+    "revoke": {
+      "title": "Revocar token",
+      "description": "El token «{{name}}» dejará de funcionar de inmediato. Lo que lo esté usando necesitará un token nuevo.",
+      "confirm": "Revocar token",
+      "revoking": "Revocando…"
+    }
+  },
   "errorPage": {
     "documentTitle": "Algo salió mal",
     "imageAlt": "Glico, la mascota de MyGlico, mareado tras un tropiezo",
@@ -1192,5 +1267,129 @@
     "body": "Ocurrió algo inesperado y no se pudo completar. Inténtalo de nuevo más tarde.",
     "bodyGlico": "Ocurrió algo inesperado y no se pudo completar. Inténtalo de nuevo más tarde. Si estabas registrando una lectura, revisa en «Mi panel» si se guardó.",
     "home": "Ir al inicio"
+  },
+  "whatsappAssistant": {
+    "title": "MyGlico en WhatsApp, con Muse",
+    "subtitle": "Registra tu glucemia conversando por WhatsApp, sin tener que abrir la app en cada lectura.",
+    "heroCta": "Empezar ahora",
+    "heroNote": "Nada se guarda sin tu “sí”",
+    "heroImageAlt": "Ilustración de la mascota Glico dando la mano al asistente Muse, representando la alianza entre MyGlico y WhatsApp",
+    "glicoDiffNote": "¿Prefieres conversar por aquí? El Asistente Glico sigue disponible dentro de MyGlico con el mismo cuidado.",
+    "patientOnlyNote": "El envío de mediciones por WhatsApp está disponible solo para cuentas de paciente. Las cuentas de médico acompañan a sus pacientes directamente desde el panel de MyGlico.",
+    "prompt": {
+      "title": "Empieza ahora en 3 pasos simples",
+      "description": "Copia el mensaje listo de abajo, pégalo en tu chat con Muse en WhatsApp y sigue sus indicaciones para conectar tu cuenta.",
+      "textareaLabel": "Mensaje listo para copiar y enviar a Muse en WhatsApp",
+      "message": "Quiero conectar mi cuenta de MyGlico. Lee las instrucciones oficiales en {{url}}, instala la skill de MyGlico con sus archivos y guíame para iniciar sesión en mi cuenta y crear el token personal en la página segura (nunca voy a enviar token ni contraseña aquí en el chat).",
+      "copy": "Copiar mensaje",
+      "copied": "¡Copiado!",
+      "copiedFeedback": "Mensaje copiado al portapapeles.",
+      "hint": "Si prefieres, toca la caja de arriba para seleccionar y copiar el texto manualmente.",
+      "reassurance": "Tú autorizas el acceso desde tu cuenta y puedes desconectarlo cuando quieras en",
+      "manageLink": "Integraciones"
+    },
+    "steps": {
+      "items": {
+        "copyPrompt": {
+          "title": "Copia el mensaje listo",
+          "body": "Toca «Copiar mensaje» aquí abajo."
+        },
+        "sendToMuse": {
+          "title": "Pégalo en Muse por WhatsApp",
+          "body": "Abre tu chat con Muse en WhatsApp, pega el texto y envíalo."
+        },
+        "followMuse": {
+          "title": "Sigue sus indicaciones",
+          "body": "Muse te guiará para entrar en tu cuenta y confirmar la conexión con seguridad."
+        }
+      }
+    },
+    "whatIs": {
+      "title": "Qué haces en tu día a día por WhatsApp",
+      "description": "Desde un registro rápido tras medir hasta el informe para tu consulta, todo ocurre en una conversación natural.",
+      "items": {
+        "photo": {
+          "title": "Foto del glucómetro",
+          "body": "¿Acabas de medir? Envía una foto de la pantalla del aparato. Muse lee el valor al instante."
+        },
+        "voiceText": {
+          "title": "Audio o texto a tu manera",
+          "body": "¿Prefieres hablar o escribir? Solo di algo como «142 antes del desayuno» y entiende el valor y el momento."
+        },
+        "history": {
+          "title": "Historial y resumen en el chat",
+          "body": "Pregunta cómo fue tu semana o revisa tus últimas lecturas sin buscar pantallas ni planillas."
+        },
+        "report": {
+          "title": "Informe PDF para tu médico",
+          "body": "¿Vas a consulta? Pide tu informe clínico en PDF de un período o de los últimos 3 meses directo en el chat."
+        }
+      },
+      "confirmationNote": "Con total tranquilidad: ninguna medición se guarda en tu historial sin tu «sí». Muse siempre te muestra lo que entendió antes de registrar."
+    },
+    "examples": {
+      "title": "Mira qué simple es conversar",
+      "description": "Ejemplos reales de lo que puedes pedirle a Muse después de conectar tu cuenta.",
+      "chatAriaLabel": "Ejemplos de conversación con Muse en WhatsApp",
+      "userLabel": "Tú",
+      "assistantLabel": "Muse",
+      "photo": {
+        "tag": "Foto del glucómetro",
+        "user": "Foto enviada del glucómetro (118 mg/dL)",
+        "assistant": "Leí 118 mg/dL ahora. ¿Puedo guardar esta medición en MyGlico?"
+      },
+      "text": {
+        "tag": "Texto o audio",
+        "user": "mi glucemia fue 142 antes del desayuno",
+        "assistant": "Entendí 142 mg/dL antes del desayuno de hoy. ¿Confirmas el registro?"
+      },
+      "report": {
+        "tag": "Informe PDF",
+        "user": "mándame el informe de los últimos 3 meses",
+        "assistant": "Generé tu informe clínico de los últimos 3 meses en PDF. Aquí tienes el archivo."
+      }
+    },
+    "security": {
+      "title": "Seguridad y tranquilidad ante todo",
+      "description": "Muse trabaja junto con MyGlico respetando tu control sobre cada dato.",
+      "neverShareTitle": "Nunca envíes tu contraseña ni códigos de acceso por el chat",
+      "neverShareBody": "Al conectar tu cuenta, Muse abre una página segura dedicada para ese paso. Nunca escribas tu contraseña dentro del chat de WhatsApp.",
+      "items": {
+        "confirmBeforeSave": {
+          "title": "Nada se guarda sin tu «sí»",
+          "body": "Muse siempre repite el valor y el momento de la lectura y solo registra en MyGlico después de que confirmes."
+        },
+        "patientOnly": {
+          "title": "Tus datos son solo tuyos",
+          "body": "La conexión accede únicamente a tu propia cuenta de paciente. Médicos y terceros no entran por aquí."
+        },
+        "disconnectAnytime": {
+          "title": "Desconecta cuando quieras",
+          "body": "¿Cambiaste de idea o de teléfono? Puedes cerrar la conexión en cualquier momento en Integraciones."
+        }
+      }
+    },
+    "faq": {
+      "title": "Dudas rápidas",
+      "description": "Respuestas directas antes de empezar.",
+      "items": {
+        "doctorUse": {
+          "question": "¿Mi médico puede usar este chat de WhatsApp?",
+          "answer": "No. La conexión por WhatsApp es exclusiva para tu cuenta de paciente. Para seguir tu evolución, tu médico sigue usando el panel de MyGlico o el informe en PDF que compartas."
+        },
+        "hiLo": {
+          "question": "¿Qué hago si el glucómetro muestra HI o LO?",
+          "answer": "HI y LO indican que la lectura quedó por encima o por debajo del límite que el aparato puede medir, no un número exacto. Sigue las indicaciones de tu médico y no intentes estimar un valor para registrar."
+        },
+        "units": {
+          "question": "Mi glucómetro mide en mmol/L en lugar de mg/dL. ¿Qué hago?",
+          "answer": "MyGlico registra las lecturas en mg/dL. Si tu aparato está en mmol/L, revisa la unidad cuando Muse pida tu confirmación para no guardar un número equivocado."
+        },
+        "installFallback": {
+          "question": "¿Y si Muse no logra conectar en el primer intento?",
+          "answer": "Revisa que hayas copiado el mensaje completo con el botón de arriba e inténtalo de nuevo. Si sigue sin conectar, puedes usar el Asistente Glico normalmente aquí dentro de MyGlico."
+        }
+      }
+    }
   }
 }

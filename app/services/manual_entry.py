@@ -33,6 +33,7 @@ def create_manual_glucose_record(
     actor_user_id: str | None = None,
     commit: bool = True,
     source_type: str = "manual",
+    source_metadata: dict | None = None,
 ) -> GlucoseRecord:
     measured_at_utc = local_datetime_to_utc_naive(measured_at, patient.timezone)
     try:
@@ -51,20 +52,25 @@ def create_manual_glucose_record(
             source_type=source_type,
             actor_user_id=actor_user_id,
             entered_at=datetime.utcnow(),
-            metadata_json={"channel": source_type},
+            metadata_json={"channel": source_type, **(source_metadata or {})},
         )
         db.add(source)
 
+        activity_type = (
+            "glico_glucose_entry" if source_type.startswith("glico_")
+            else "integration_glucose_entry" if source_type.startswith("integration_")
+            else "manual_glucose_entry"
+        )
         prov_payload = {
             "entity": {"glucose_record": glucose_record.id},
-            "activity": "glico_glucose_entry" if source_type.startswith("glico_") else "manual_glucose_entry",
+            "activity": activity_type,
             "agent": actor_user_id,
             "wasGeneratedBy": glucose_record.id,
             "wasAttributedTo": actor_user_id,
         }
         db.add(
             ProvenanceEvent(
-                activity_type="glico_glucose_entry" if source_type.startswith("glico_") else "manual_glucose_entry",
+                activity_type=activity_type,
                 entity_type="glucose_record",
                 entity_id=glucose_record.id,
                 actor_user_id=actor_user_id,
@@ -72,7 +78,8 @@ def create_manual_glucose_record(
                 source_id=source.id,
                 occurred_at=datetime.utcnow(),
                 prov_json=prov_payload,
-                metadata_json={"patient_id": patient.id, "context_label": context_label},
+                metadata_json={"patient_id": patient.id, "context_label": context_label,
+                           **(source_metadata or {})},
                 content_hash=_content_hash(prov_payload),
             )
         )

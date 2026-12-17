@@ -53,4 +53,5 @@ __all__ = [
 ]
 
 from app.models.glico import GlicoConversation, GlicoExecution, GlicoProposal, GlicoProposalRevision, GlicoQuotaBucket
+from app.models.integration import IntegrationIdempotencyRecord, IntegrationToken
 

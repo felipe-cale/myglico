@@ -15,6 +15,8 @@ const OverviewPage = lazy(() => import("./pages/OverviewPage"));
 const PatientDetailPage = lazy(() => import("./pages/PatientDetailPage"));
 const InvestigationPage = lazy(() => import("./pages/InvestigationPage"));
 const GlicoAssistantPage = lazy(() => import("./pages/GlicoAssistantPage"));
+const WhatsAppAssistantPage = lazy(() => import("./pages/WhatsAppAssistantPage"));
+const IntegrationsPage = lazy(() => import("./pages/IntegrationsPage"));
 
 function PageFallback() {
   useLoadingHold();
@@ -49,6 +51,8 @@ function MainRoutes() {
 
         <Route path="/investigations/:id" element={<ProtectedRoute><InvestigationPage /></ProtectedRoute>} />
         <Route path="/glico" element={<ProtectedRoute glico><GlicoAssistantPage /></ProtectedRoute>} />
+        <Route path="/assistant/whatsapp" element={<ProtectedRoute><WhatsAppAssistantPage /></ProtectedRoute>} />
+        <Route path="/integrations" element={<ProtectedRoute><IntegrationsPage /></ProtectedRoute>} />
         <Route path="/dashboard" element={<ProtectedRoute><OverviewPage /></ProtectedRoute>} />
         <Route path="/patients/:patientId" element={<ProtectedRoute><PatientDetailPage /></ProtectedRoute>} />
 
