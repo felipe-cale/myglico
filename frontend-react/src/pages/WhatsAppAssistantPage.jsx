@@ -5,9 +5,9 @@ import { useAuth } from "../contexts/AuthContext";
 import useDocumentTitle from "../hooks/useDocumentTitle";
 import { CameraIcon, MicIcon } from "../components/GlicoIcons";
 import { ChartLineIcon, CheckIcon, ChevronDownIcon, CopyIcon } from "../components/Icons";
+import { buildSkillInstallUrl } from "../utils/skillUrl";
 
 const assetUrl = (path) => `${import.meta.env.BASE_URL}${path}`;
-const INSTALL_GUIDE_URL = "https://raw.githubusercontent.com/felipe-cale/myglico/main/skills/myglico/INSTALL.md";
 const STEP_KEYS = ["copyPrompt", "sendToMuse", "followMuse"];
 const CAPABILITY_KEYS = ["photo", "voiceText", "history", "report"];
 const EXAMPLE_KEYS = ["photo", "text", "report"];
@@ -59,7 +59,10 @@ export default function WhatsAppAssistantPage() {
 
   const isPatient = Boolean(session?.patient?.id);
   const glicoEnabled = Boolean(session?.glicoEnabled);
-  const promptMessage = t("whatsappAssistant.prompt.message", { url: INSTALL_GUIDE_URL });
+  const installGuideUrl = buildSkillInstallUrl(
+    typeof window !== "undefined" ? window.location.origin : ""
+  );
+  const promptMessage = t("whatsappAssistant.prompt.message", { url: installGuideUrl });
 
   useEffect(() => () => {
     if (copyTimeoutRef.current) {

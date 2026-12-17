@@ -16,6 +16,7 @@ _RULES = {"login": 10, "doctor_search": 30, "doctor_link_request": 10,
           "integration_connect_status": 60,
           "integration_connect_activate": 20,
           "integration_connect_check": 60,
+          "integration_disconnect": 20,
           "integration_write": 60, "integration_report": 10}
 _attempts: dict[str, deque[float]] = defaultdict(deque)
 _lock = Lock()

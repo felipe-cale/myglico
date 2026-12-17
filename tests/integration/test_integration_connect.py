@@ -577,11 +577,22 @@ def test_skill_helper_connect_start_ignores_foreign_host_and_warns_on_overwrite(
 def test_discovery_documents_connect_flow(world: World):
     anon = world.new_client()
     body = anon.get("/api/integration/discovery").json()
+    base_url = body["instance_url"]
+    assert base_url.startswith(("http://", "https://"))
     assert body["connect_page"] == "/connect"
     assert body["management_page"] == "/integrations"
     assert body["connect"]["start"] == "POST /api/integration/connect/start"
     assert body["connect"]["check"] == "GET /api/integration/connect/check"
+    assert body["connect"]["disconnect"] == "POST /api/integration/disconnect"
+    assert body["skill"] == {
+        "install_url": f"{base_url}/skill/INSTALL.md",
+        "skill_url": f"{base_url}/skill/SKILL.md",
+        "helper_url": f"{base_url}/skill/scripts/myglico_mcp.py",
+        "version_url": f"{base_url}/skill/version.json",
+    }
     assert "POST /api/integration/connect/start" in body["rest_endpoints"]
     assert "GET /api/integration/connect/check" in body["rest_endpoints"]
+    assert "POST /api/integration/disconnect" in body["rest_endpoints"]
     assert "/connect" in body["auth"]["how_to_get_a_token"]
-    assert "/integrations" in body["auth"]["how_to_get_a_token"]
+    assert "/api/integration/disconnect" in body["auth"]["how_to_get_a_token"]
+    assert "/integrations" not in body["auth"]["how_to_get_a_token"]

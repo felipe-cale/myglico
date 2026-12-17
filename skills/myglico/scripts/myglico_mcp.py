@@ -21,11 +21,14 @@ from __future__ import annotations
 import argparse
 import datetime
 import email.utils
+import hashlib
 import http.client
 import json
 import math
 import os
+import stat
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -38,6 +41,14 @@ PROTOCOL_VERSION = "2025-06-18"
 MUSE_CREDENTIAL = "custom.myglico"
 MUSE_DYNAMIC_CREDENTIALS_DIR = "/opt/muse/skills/custom-connector-setup/bin"
 DEFAULT_TOKEN_FILE = Path.home() / ".local" / "share" / "myglico" / "token"
+DEFAULT_SKILL_DIR = Path(__file__).resolve().parent.parent
+SKILL_CHECK_INTERVAL_SECONDS = 7 * 24 * 60 * 60
+SKILL_MANIFEST_PATH = "/skill/version.json"
+SKILL_REQUIRED_FILES = ("INSTALL.md", "SKILL.md", "scripts/myglico_mcp.py")
+# Defensive size caps for unauthenticated skill manifest and asset downloads
+# (the full skill bundle is ~55 KiB across 3 files).
+MAX_SKILL_MANIFEST_BYTES = 64 * 1024
+MAX_SKILL_FILE_BYTES = 512 * 1024
 
 DEFAULT_CONNECT_FAST_INTERVAL = 5.0
 DEFAULT_CONNECT_SLOW_INTERVAL = 10.0
@@ -96,6 +107,146 @@ def _read_local_token() -> str:
             return handle.read().strip()
     except OSError:
         return ""
+
+
+def _remove_local_token() -> bool:
+    path = _local_token_path()
+    try:
+        path.unlink()
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise MyGlicoError(
+            f"token was revoked on MyGlico, but failed to remove local token file: {exc}"
+        ) from exc
+
+
+def _skill_check_path() -> Path:
+    override = os.environ.get("MYGLICO_SKILL_CHECK_FILE", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return _local_token_path().parent / "skill-check.json"
+
+
+def _read_skill_check_state() -> dict | None:
+    path = _skill_check_path()
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return None
+    try:
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+            return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _write_skill_check_state(state: dict) -> str | None:
+    path = _skill_check_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(path.parent, 0o700)
+        except OSError:
+            pass
+        flags = (
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_TRUNC
+            | getattr(os, "O_BINARY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+        )
+        fd = os.open(path, flags, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+        except (AttributeError, OSError):
+            pass
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(state, ensure_ascii=False, indent=2) + "\n")
+        return None
+    except OSError as exc:
+        return f"could not persist skill check state ({path}): {exc}"
+
+
+def _fsync_dir(path: Path) -> None:
+    try:
+        dfd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(dfd)
+    except OSError:
+        pass
+    finally:
+        os.close(dfd)
+
+
+def _is_skill_check_due(state: dict | None, *, now_epoch: float) -> bool:
+    if not isinstance(state, dict):
+        return True
+    last_epoch = state.get("last_checked_epoch")
+    if not isinstance(last_epoch, (int, float)) or isinstance(last_epoch, bool):
+        return True
+    if not math.isfinite(last_epoch) or now_epoch < last_epoch:
+        return True
+    return (now_epoch - last_epoch) >= SKILL_CHECK_INTERVAL_SECONDS
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _is_valid_sha256(value: object) -> bool:
+    if not isinstance(value, str) or len(value) != 64:
+        return False
+    return all(ch in "0123456789abcdef" for ch in value)
+
+
+def _validate_skill_manifest(manifest: object) -> dict[str, dict]:
+    if not isinstance(manifest, dict):
+        raise MyGlicoError("invalid skill version manifest")
+    schema_version = manifest.get("schema_version")
+    if isinstance(schema_version, bool) or schema_version != 1:
+        raise MyGlicoError("invalid skill version manifest: unsupported schema_version")
+    if manifest.get("skill") != "myglico":
+        raise MyGlicoError("invalid skill version manifest: unsupported skill")
+    files = manifest.get("files")
+    if not isinstance(files, dict):
+        raise MyGlicoError("invalid skill version manifest: missing files")
+    validated: dict[str, dict] = {}
+    for rel_path in SKILL_REQUIRED_FILES:
+        meta = files.get(rel_path)
+        if not isinstance(meta, dict):
+            raise MyGlicoError(f"invalid skill version manifest: missing {rel_path}")
+        sha256 = meta.get("sha256")
+        if not _is_valid_sha256(sha256):
+            raise MyGlicoError(f"invalid skill version manifest: bad hash for {rel_path}")
+        remote_path = meta.get("path")
+        expected_remote_path = f"/skill/{rel_path}"
+        if not isinstance(remote_path, str):
+            raise MyGlicoError(f"invalid skill version manifest: bad path for {rel_path}")
+        if remote_path != expected_remote_path:
+            raise MyGlicoError(f"invalid skill version manifest: unsafe path for {rel_path}")
+        expected_bytes = meta.get("bytes")
+        if expected_bytes is not None:
+            if (
+                not isinstance(expected_bytes, int)
+                or isinstance(expected_bytes, bool)
+                or expected_bytes < 0
+            ):
+                raise MyGlicoError(f"invalid skill version manifest: bad byte count for {rel_path}")
+            if expected_bytes > MAX_SKILL_FILE_BYTES:
+                raise MyGlicoError(
+                    f"invalid skill version manifest: {rel_path} exceeds max size ({MAX_SKILL_FILE_BYTES} bytes)"
+                )
+        validated[rel_path] = {
+            "path": expected_remote_path,
+            "sha256": sha256,
+            "bytes": expected_bytes,
+        }
+    return validated
 
 
 class MyGlicoError(RuntimeError):
@@ -203,17 +354,21 @@ class Client:
         self._request_timeout_override: float | None = None
         self._disable_request_retry = False
         self._sleep_fn = sleep_fn
+        self._last_auth_source: str | None = None
 
     # -- transport ---------------------------------------------------------
     def _authorize(self, request: urllib.request.Request) -> None:
         env_token = os.environ.get("MYGLICO_TOKEN", "").strip()
         if self.auth == "env" or (self.auth == "auto" and env_token):
             if not env_token:
+                self._last_auth_source = None
                 raise MyGlicoError(
                     "MYGLICO_TOKEN is not set; inject it from a secret store or "
-                    "use the Muse custom.myglico connection"
+                    "use the Muse custom.myglico connection",
+                    detail="no_token",
                 )
             request.add_header("Authorization", f"Bearer {env_token}")
+            self._last_auth_source = "env"
             return
         # Muse: surrogate credential; the real token is swapped in on
         # approved egress to the registered host and never seen here.
@@ -223,28 +378,36 @@ class Client:
             try:
                 from dynamic_credentials import DynamicCredentialError, add_surrogate_to_request
                 add_surrogate_to_request(request, MUSE_CREDENTIAL, allowed_hosts=[self.host])
+                self._last_auth_source = "muse"
                 return
             except ImportError as exc:
                 if self.auth == "muse":
+                    self._last_auth_source = None
                     raise MyGlicoError(
                         "Muse dynamic credentials are unavailable; "
-                        "set MYGLICO_TOKEN or run connect-start"
+                        "set MYGLICO_TOKEN or run connect-start",
+                        detail="no_token",
                     ) from exc
             except DynamicCredentialError as exc:
                 if self.auth == "muse":
+                    self._last_auth_source = None
                     raise MyGlicoError(
                         "MyGlico is not connected in Muse yet (custom.myglico); "
-                        "complete the secure API-key setup first"
+                        "complete the secure API-key setup first",
+                        detail="no_token",
                     ) from exc
 
         local_token = _read_local_token()
         if local_token:
             request.add_header("Authorization", f"Bearer {local_token}")
+            self._last_auth_source = "local"
             return
 
+        self._last_auth_source = None
         raise MyGlicoError(
             "MyGlico is not connected yet; run connect-start to generate an "
-            "activation link, or set MYGLICO_TOKEN"
+            "activation link, or set MYGLICO_TOKEN",
+            detail="no_token",
         )
 
     def _sleep(self, seconds: float) -> None:
@@ -467,6 +630,72 @@ class Client:
     def connect_check(self) -> dict:
         return self._json("GET", "/api/integration/connect/check", authenticated=True)
 
+    def disconnect(self) -> dict:
+        """Revoke the current token on MyGlico and only then remove the local token file."""
+        self._last_auth_source = None
+        try:
+            data = self._json("POST", "/api/integration/disconnect", authenticated=True)
+        except MyGlicoError as exc:
+            if exc.status is None and exc.detail == "no_token":
+                return {
+                    "disconnected": True,
+                    "status": "not_connected",
+                    "local_token_removed": False,
+                    "message": "No local or configured MyGlico token was found; nothing to disconnect.",
+                }
+            if exc.status == 401:
+                auth_source = self._last_auth_source
+                if auth_source == "local":
+                    removed = _remove_local_token()
+                    return {
+                        "disconnected": True,
+                        "status": "already_inactive",
+                        "auth_source": "local",
+                        "local_token_removed": removed,
+                        "message": (
+                            "This token was already revoked, expired, or not active on MyGlico. "
+                            "The local token was removed."
+                        ),
+                    }
+                cred_name = "MYGLICO_TOKEN" if auth_source == "env" else MUSE_CREDENTIAL
+                return {
+                    "disconnected": True,
+                    "status": "already_inactive",
+                    "auth_source": auth_source,
+                    "local_token_removed": False,
+                    "external_credential_action_required": True,
+                    "message": (
+                        f"Access is already ended on MyGlico (this token was already inactive). "
+                        f"Removing {cred_name} from your environment or secret store is optional cleanup."
+                    ),
+                }
+            raise
+
+        if not isinstance(data, dict) or data.get("disconnected") is not True:
+            raise MyGlicoError("MyGlico did not confirm token revocation")
+
+        auth_source = self._last_auth_source
+        result: dict = {
+            "disconnected": True,
+            "status": "revoked",
+            "auth_source": auth_source,
+            "local_token_removed": False,
+        }
+        if data.get("integration_token") is not None:
+            result["integration_token"] = data["integration_token"]
+
+        if auth_source == "local":
+            result["local_token_removed"] = _remove_local_token()
+            result["message"] = "Token revoked on MyGlico and removed from local storage."
+        else:
+            cred_name = "MYGLICO_TOKEN" if auth_source == "env" else MUSE_CREDENTIAL
+            result["external_credential_action_required"] = True
+            result["message"] = (
+                f"Token revoked on MyGlico; access is already ended. "
+                f"Removing {cred_name} from your environment or secret store is optional cleanup."
+            )
+        return result
+
     def connect_wait(
         self,
         *,
@@ -593,6 +822,299 @@ class Client:
             ),
         }
 
+    def _fetch_public_bytes(self, path: str) -> bytes:
+        _status, _headers, raw = self._request("GET", path, authenticated=False)
+        return raw
+
+    def _fetch_skill_manifest(self) -> tuple[dict, dict[str, dict]]:
+        raw = self._fetch_public_bytes(SKILL_MANIFEST_PATH)
+        if len(raw) > MAX_SKILL_MANIFEST_BYTES:
+            raise MyGlicoError(
+                f"skill version manifest exceeds max allowed size ({MAX_SKILL_MANIFEST_BYTES} bytes)"
+            )
+        try:
+            manifest = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise MyGlicoError("invalid skill version manifest") from exc
+        files = _validate_skill_manifest(manifest)
+        return manifest, files
+
+    def check_update(
+        self,
+        *,
+        skill_dir: Path | None = None,
+        if_due: bool = False,
+        now_fn: Callable[[], float] | None = None,
+    ) -> dict:
+        target_dir = (skill_dir or DEFAULT_SKILL_DIR).resolve()
+        now_epoch = float((now_fn or time.time)())
+        if if_due:
+            state = _read_skill_check_state()
+            if not _is_skill_check_due(state, now_epoch=now_epoch):
+                pending_update = (
+                    isinstance(state, dict) and state.get("status") == "update_available"
+                )
+                return {
+                    "checked": False,
+                    "status": "skipped_not_due",
+                    "check_due": False,
+                    "update_available": pending_update,
+                    "last_checked_at": (
+                        state.get("last_checked_at") if isinstance(state, dict) else None
+                    ),
+                    "remote_version": (
+                        state.get("remote_version") if isinstance(state, dict) else None
+                    ),
+                }
+
+        try:
+            manifest, files = self._fetch_skill_manifest()
+        except MyGlicoError as exc:
+            if exc.is_network_error or _is_transient_error(exc) or exc.status in {404, 429}:
+                return {
+                    "checked": False,
+                    "status": "offline",
+                    "update_available": False,
+                    "kept_local": True,
+                    "error": str(exc),
+                }
+            raise
+
+        changed_files: list[str] = []
+        for rel_path, meta in files.items():
+            local_file = target_dir / rel_path
+            try:
+                local_bytes = local_file.read_bytes()
+            except OSError:
+                changed_files.append(rel_path)
+                continue
+            if _sha256_bytes(local_bytes) != meta["sha256"]:
+                changed_files.append(rel_path)
+
+        update_available = len(changed_files) > 0
+        now_iso = datetime.datetime.fromtimestamp(
+            now_epoch, tz=datetime.timezone.utc
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        remote_version = manifest.get("version")
+        state_warning = _write_skill_check_state(
+            {
+                "last_checked_at": now_iso,
+                "last_checked_epoch": now_epoch,
+                "remote_version": remote_version,
+                "status": "update_available" if update_available else "up_to_date",
+            }
+        )
+        result = {
+            "checked": True,
+            "status": "update_available" if update_available else "up_to_date",
+            "update_available": update_available,
+            "remote_version": remote_version,
+            "changed_files": changed_files,
+            "last_checked_at": now_iso,
+        }
+        if state_warning is not None:
+            result["warning"] = state_warning
+        return result
+
+    def self_update(
+        self,
+        *,
+        skill_dir: Path | None = None,
+        if_due: bool = False,
+        now_fn: Callable[[], float] | None = None,
+    ) -> dict:
+        target_dir = (skill_dir or DEFAULT_SKILL_DIR).resolve()
+        now_epoch = float((now_fn or time.time)())
+        pending_update = False
+        if if_due:
+            state = _read_skill_check_state()
+            pending_update = (
+                isinstance(state, dict) and state.get("status") == "update_available"
+            )
+            if not pending_update and not _is_skill_check_due(state, now_epoch=now_epoch):
+                return {
+                    "checked": False,
+                    "updated": False,
+                    "status": "skipped_not_due",
+                    "check_due": False,
+                    "update_available": False,
+                    "last_checked_at": (
+                        state.get("last_checked_at") if isinstance(state, dict) else None
+                    ),
+                    "remote_version": (
+                        state.get("remote_version") if isinstance(state, dict) else None
+                    ),
+                }
+
+        try:
+            manifest, files = self._fetch_skill_manifest()
+        except MyGlicoError as exc:
+            if exc.is_network_error or _is_transient_error(exc) or exc.status in {404, 429}:
+                return {
+                    "checked": False,
+                    "updated": False,
+                    "status": "offline",
+                    "update_available": pending_update,
+                    "kept_local": True,
+                    "error": str(exc),
+                }
+            raise
+
+        changed_files: list[str] = []
+        for rel_path, meta in files.items():
+            local_file = target_dir / rel_path
+            try:
+                local_bytes = local_file.read_bytes()
+            except OSError:
+                changed_files.append(rel_path)
+                continue
+            if _sha256_bytes(local_bytes) != meta["sha256"]:
+                changed_files.append(rel_path)
+
+        now_iso = datetime.datetime.fromtimestamp(
+            now_epoch, tz=datetime.timezone.utc
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        remote_version = manifest.get("version")
+
+        if not changed_files:
+            state_warning = _write_skill_check_state(
+                {
+                    "last_checked_at": now_iso,
+                    "last_checked_epoch": now_epoch,
+                    "remote_version": remote_version,
+                    "status": "up_to_date",
+                }
+            )
+            result = {
+                "checked": True,
+                "updated": False,
+                "status": "up_to_date",
+                "update_available": False,
+                "remote_version": remote_version,
+                "last_checked_at": now_iso,
+            }
+            if state_warning is not None:
+                result["warning"] = state_warning
+            return result
+
+        downloaded: dict[str, bytes] = {}
+        try:
+            for rel_path, meta in files.items():
+                downloaded[rel_path] = self._fetch_public_bytes(meta["path"])
+        except MyGlicoError as exc:
+            if exc.is_network_error or _is_transient_error(exc) or exc.status in {404, 429}:
+                return {
+                    "checked": True,
+                    "updated": False,
+                    "status": "offline",
+                    "update_available": True,
+                    "kept_local": True,
+                    "error": str(exc),
+                }
+            raise
+
+        for rel_path, meta in files.items():
+            raw = downloaded[rel_path]
+            if len(raw) > MAX_SKILL_FILE_BYTES:
+                raise MyGlicoError(
+                    f"downloaded {rel_path} exceeds max allowed size ({MAX_SKILL_FILE_BYTES} bytes); "
+                    "aborting update without modifying local files"
+                )
+            if meta["bytes"] is not None and len(raw) != meta["bytes"]:
+                raise MyGlicoError(
+                    f"size mismatch for {rel_path}; aborting update without modifying local files"
+                )
+            if _sha256_bytes(raw) != meta["sha256"]:
+                raise MyGlicoError(
+                    f"hash mismatch for {rel_path}; aborting update without modifying local files"
+                )
+
+        try:
+            helper_source = downloaded["scripts/myglico_mcp.py"].decode("utf-8")
+            compile(helper_source, "<myglico_mcp.py>", "exec")
+        except (UnicodeDecodeError, SyntaxError) as exc:
+            raise MyGlicoError(
+                f"downloaded helper failed syntax validation; aborting update: {exc}"
+            ) from exc
+
+        staged: list[tuple[Path, Path, Path | None]] = []
+        try:
+            for rel_path, raw in downloaded.items():
+                dst = target_dir / rel_path
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                fd, tmp_name = tempfile.mkstemp(
+                    prefix=f".{dst.name}.tmp.", dir=str(dst.parent)
+                )
+                tmp_path = Path(tmp_name)
+                try:
+                    with os.fdopen(fd, "wb") as handle:
+                        handle.write(raw)
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                    mode = 0o755 if rel_path.endswith(".py") else 0o644
+                    os.chmod(tmp_path, mode)
+                except Exception:
+                    tmp_path.unlink(missing_ok=True)
+                    raise
+                staged.append((dst, tmp_path, None))
+
+            replaced: list[tuple[Path, Path | None]] = []
+            try:
+                for idx, (dst, tmp_path, _) in enumerate(staged):
+                    backup_path: Path | None = None
+                    if dst.exists():
+                        orig_mode = stat.S_IMODE(dst.stat().st_mode)
+                        fd_bak, bak_name = tempfile.mkstemp(
+                            prefix=f".{dst.name}.bak.", dir=str(dst.parent)
+                        )
+                        backup_path = Path(bak_name)
+                        with os.fdopen(fd_bak, "wb") as bak_handle:
+                            bak_handle.write(dst.read_bytes())
+                            bak_handle.flush()
+                            os.fsync(bak_handle.fileno())
+                        os.chmod(backup_path, orig_mode)
+                        staged[idx] = (dst, tmp_path, backup_path)
+                    os.replace(tmp_path, dst)
+                    _fsync_dir(dst.parent)
+                    replaced.append((dst, backup_path))
+            except Exception:
+                for dst, backup_path in reversed(replaced):
+                    if backup_path is not None and backup_path.exists():
+                        os.replace(backup_path, dst)
+                    elif backup_path is None:
+                        dst.unlink(missing_ok=True)
+                    _fsync_dir(dst.parent)
+                raise
+            finally:
+                for _dst, tmp_path, backup_path in staged:
+                    if tmp_path.exists():
+                        tmp_path.unlink(missing_ok=True)
+                    if backup_path is not None and backup_path.exists():
+                        backup_path.unlink(missing_ok=True)
+        except OSError as exc:
+            raise MyGlicoError(f"failed to write updated skill files: {exc}") from exc
+
+        state_warning = _write_skill_check_state(
+            {
+                "last_checked_at": now_iso,
+                "last_checked_epoch": now_epoch,
+                "remote_version": remote_version,
+                "status": "updated",
+            }
+        )
+        result = {
+            "checked": True,
+            "updated": True,
+            "status": "updated",
+            "update_available": False,
+            "remote_version": remote_version,
+            "updated_files": list(downloaded.keys()),
+            "last_checked_at": now_iso,
+        }
+        if state_warning is not None:
+            result["warning"] = state_warning
+        return result
+
     def download_report(self, arguments: dict, out: str | None, *, force: bool) -> dict:
         info = self.call_tool("myglico_report_pdf", arguments)
         download_path = str(info.get("download_path") or "")
@@ -659,8 +1181,29 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("discovery", help="public discovery document (no auth)")
+    check_upd = sub.add_parser(
+        "check-update",
+        help="check whether the local skill matches the official version manifest",
+    )
+    check_upd.add_argument(
+        "--if-due",
+        action="store_true",
+        help="skip the remote check if the last successful check was within 7 days",
+    )
+    check_upd.add_argument("--skill-dir", default=None, help=argparse.SUPPRESS)
+    self_upd = sub.add_parser(
+        "self-update",
+        help="update local skill files from the official MyGlico origin when outdated",
+    )
+    self_upd.add_argument(
+        "--if-due",
+        action="store_true",
+        help="skip checking/updating if the last successful check was within 7 days",
+    )
+    self_upd.add_argument("--skill-dir", default=None, help=argparse.SUPPRESS)
     sub.add_parser("connect-start", help="create a short-lived activation link and store token locally")
     sub.add_parser("connect-check", help="check whether the local/configured token is active")
+    sub.add_parser("disconnect", help="revoke the current token on MyGlico and remove the local token file")
     wait = sub.add_parser(
         "connect-wait",
         help="poll until the activation link is confirmed (exit 0 connected, 2 timeout, 1 error)",
@@ -720,10 +1263,22 @@ def main(argv: list[str] | None = None) -> int:
         client = Client(args.base_url, auth=args.auth)
         if args.command == "discovery":
             result = client.discovery()
+        elif args.command == "check-update":
+            result = client.check_update(
+                skill_dir=Path(args.skill_dir) if args.skill_dir else None,
+                if_due=args.if_due,
+            )
+        elif args.command == "self-update":
+            result = client.self_update(
+                skill_dir=Path(args.skill_dir) if args.skill_dir else None,
+                if_due=args.if_due,
+            )
         elif args.command == "connect-start":
             result = client.connect_start()
         elif args.command == "connect-check":
             result = client.connect_check()
+        elif args.command == "disconnect":
+            result = client.disconnect()
         elif args.command == "connect-wait":
             exit_code, result = client.connect_wait(
                 fast_interval=args.fast_interval,
