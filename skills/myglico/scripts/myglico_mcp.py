@@ -19,19 +19,39 @@ MYGLICO_BASE_URL overrides the instance (default https://myglico.vercel.app).
 from __future__ import annotations
 
 import argparse
+import datetime
+import email.utils
+import http.client
 import json
+import math
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Callable
 
 DEFAULT_BASE_URL = "https://myglico.vercel.app"
 PROTOCOL_VERSION = "2025-06-18"
 MUSE_CREDENTIAL = "custom.myglico"
 MUSE_DYNAMIC_CREDENTIALS_DIR = "/opt/muse/skills/custom-connector-setup/bin"
 DEFAULT_TOKEN_FILE = Path.home() / ".local" / "share" / "myglico" / "token"
+
+DEFAULT_CONNECT_FAST_INTERVAL = 5.0
+DEFAULT_CONNECT_SLOW_INTERVAL = 10.0
+DEFAULT_CONNECT_FAST_WINDOW = 120.0
+DEFAULT_CONNECT_TIMEOUT = 900.0
+DEFAULT_CONNECT_MAX_BACKOFF = 60.0
+MAX_CONNECT_TIMEOUT = 1800.0
+MIN_CONNECT_REMOTE_INTERVAL = 1.0
+MAX_CONNECT_BACKOFF_EXPONENT = 10
+DEFAULT_REQUEST_TIMEOUT = 45.0
+
+EXIT_CONNECTED = 0
+EXIT_ERROR = 1
+EXIT_TIMEOUT = 2
 
 
 def _local_token_path() -> Path:
@@ -76,10 +96,65 @@ def _read_local_token() -> str:
 
 
 class MyGlicoError(RuntimeError):
-    def __init__(self, message: str, *, status: int | None = None, detail: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        detail: str | None = None,
+        retry_after: float | None = None,
+        is_network_error: bool = False,
+    ):
         super().__init__(message)
         self.status = status
         self.detail = detail
+        self.retry_after = retry_after
+        self.is_network_error = is_network_error
+
+
+def _parse_retry_after(value: str | None) -> float | None:
+    if not value:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        seconds = float(text)
+        return seconds if math.isfinite(seconds) and seconds > 0 else None
+    except ValueError:
+        pass
+    try:
+        target = email.utils.parsedate_to_datetime(text)
+        if target.tzinfo is None:
+            target = target.replace(tzinfo=datetime.timezone.utc)
+        delta = (target - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+        return delta if delta > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_not_connected_error(exc: MyGlicoError) -> bool:
+    if exc.status == 401:
+        return True
+    if exc.status is None:
+        text = f"{exc} {exc.detail or ''}".lower()
+        return (
+            "not connected" in text
+            or "nao conectado" in text
+            or "não conectado" in text
+        )
+    return False
+
+
+def _is_transient_error(exc: MyGlicoError) -> bool:
+    if exc.status is not None and 500 <= exc.status < 600:
+        return True
+    if exc.is_network_error:
+        return True
+    if exc.status is None:
+        text = str(exc).lower()
+        return "could not reach" in text or "timed out" in text
+    return False
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -110,6 +185,7 @@ class Client:
         self._opener = urllib.request.build_opener(_NoRedirect())
         self._request_id = 0
         self._initialized = False
+        self._request_timeout_override: float | None = None
 
     # -- transport ---------------------------------------------------------
     def _authorize(self, request: urllib.request.Request) -> None:
@@ -164,8 +240,13 @@ class Client:
             request.add_header("Content-Type", "application/json")
         if authenticated:
             self._authorize(request)
+        effective_timeout = (
+            self._request_timeout_override
+            if self._request_timeout_override is not None
+            else DEFAULT_REQUEST_TIMEOUT
+        )
         try:
-            with self._opener.open(request, timeout=45) as response:
+            with self._opener.open(request, timeout=effective_timeout) as response:
                 return response.status, dict(response.headers), response.read()
         except urllib.error.HTTPError as exc:
             raw = exc.read()
@@ -175,12 +256,26 @@ class Client:
                 detail = parsed.get("detail") or (parsed.get("error") or {}).get("message")
             except (ValueError, AttributeError):
                 pass
+            retry_after = _parse_retry_after(
+                exc.headers.get("Retry-After") if exc.headers else None
+            )
             raise MyGlicoError(
                 f"MyGlico request failed with HTTP {exc.code}",
-                status=exc.code, detail=detail,
+                status=exc.code,
+                detail=detail,
+                retry_after=retry_after,
             ) from exc
-        except urllib.error.URLError as exc:
-            raise MyGlicoError(f"could not reach MyGlico: {exc.reason}") from exc
+        except (
+            urllib.error.URLError,
+            http.client.HTTPException,
+            TimeoutError,
+            OSError,
+        ) as exc:
+            reason = getattr(exc, "reason", None) or str(exc) or exc.__class__.__name__
+            raise MyGlicoError(
+                f"could not reach MyGlico: {reason}",
+                is_network_error=True,
+            ) from exc
 
     def _json(self, method: str, path: str, *, body: dict | None = None,
               authenticated: bool = True) -> dict:
@@ -279,6 +374,127 @@ class Client:
     def connect_check(self) -> dict:
         return self._json("GET", "/api/integration/connect/check", authenticated=True)
 
+    def connect_wait(
+        self,
+        *,
+        fast_interval: float = DEFAULT_CONNECT_FAST_INTERVAL,
+        slow_interval: float = DEFAULT_CONNECT_SLOW_INTERVAL,
+        fast_window: float = DEFAULT_CONNECT_FAST_WINDOW,
+        timeout: float = DEFAULT_CONNECT_TIMEOUT,
+        sleep_fn: Callable[[float], None] | None = None,
+        monotonic_fn: Callable[[], float] | None = None,
+    ) -> tuple[int, dict]:
+        """Poll connect-check until active, then fetch patient profile via myglico_me."""
+        for label, value in (
+            ("fast-interval", fast_interval),
+            ("slow-interval", slow_interval),
+            ("fast-window", fast_window),
+            ("timeout", timeout),
+        ):
+            if not math.isfinite(value) or value <= 0:
+                raise MyGlicoError(f"--{label} must be a positive number")
+        if timeout > MAX_CONNECT_TIMEOUT:
+            raise MyGlicoError(
+                f"--timeout must be at most {int(MAX_CONNECT_TIMEOUT)} seconds"
+            )
+        is_local = self.host in {"127.0.0.1", "localhost"}
+        if not is_local and sleep_fn is None:
+            for label, value in (
+                ("fast-interval", fast_interval),
+                ("slow-interval", slow_interval),
+            ):
+                if value < MIN_CONNECT_REMOTE_INTERVAL:
+                    raise MyGlicoError(
+                        f"--{label} must be at least {MIN_CONNECT_REMOTE_INTERVAL:g}s for non-local hosts"
+                    )
+
+        sleep = sleep_fn or time.sleep
+        monotonic = monotonic_fn or time.monotonic
+        start = monotonic()
+        deadline = start + timeout
+        consecutive_429 = 0
+
+        while True:
+            wait_reason = "not_connected"
+            retry_after: float | None = None
+            self._request_timeout_override = min(
+                DEFAULT_REQUEST_TIMEOUT, max(1.0, deadline - monotonic())
+            )
+            try:
+                check = self.connect_check()
+                if isinstance(check, dict) and (
+                    check.get("active") is False or check.get("connected") is False
+                ):
+                    consecutive_429 = 0
+                else:
+                    self._request_timeout_override = min(
+                        DEFAULT_REQUEST_TIMEOUT, max(1.0, deadline - monotonic())
+                    )
+                    me = self.call_tool("myglico_me", {})
+                    patient = me.get("patient") if isinstance(me.get("patient"), dict) else {}
+                    token_info = me.get("token") if isinstance(me.get("token"), dict) else {}
+                    timezone = patient.get("timezone") or me.get("timezone")
+                    return EXIT_CONNECTED, {
+                        "connected": True,
+                        "status": "connected",
+                        "patient": {
+                            "name": patient.get("name"),
+                            "timezone": timezone,
+                        },
+                        "timezone": timezone,
+                        "expires_at": token_info.get("expires_at") or me.get("expires_at"),
+                        "scopes": me.get("scopes") or [],
+                    }
+            except MyGlicoError as exc:
+                if _is_not_connected_error(exc):
+                    consecutive_429 = 0
+                elif exc.status == 429:
+                    consecutive_429 += 1
+                    wait_reason = "rate_limited"
+                    retry_after = exc.retry_after
+                elif _is_transient_error(exc):
+                    consecutive_429 = 0
+                    wait_reason = "transient_error"
+                else:
+                    raise
+            finally:
+                self._request_timeout_override = None
+
+            now = monotonic()
+            remaining = deadline - now
+            if remaining <= 0:
+                break
+
+            elapsed = now - start
+            base_interval = fast_interval if elapsed < fast_window else slow_interval
+            if wait_reason == "rate_limited":
+                if retry_after is not None and retry_after > 0:
+                    wait_seconds = max(base_interval, retry_after)
+                else:
+                    wait_seconds = min(
+                        base_interval * (2 ** min(consecutive_429, MAX_CONNECT_BACKOFF_EXPONENT)),
+                        max(DEFAULT_CONNECT_MAX_BACKOFF, base_interval),
+                    )
+                if wait_seconds > remaining:
+                    break
+            else:
+                wait_seconds = base_interval
+
+            sleep_for = min(wait_seconds, remaining)
+            if sleep_for <= 0:
+                break
+            sleep(sleep_for)
+
+        return EXIT_TIMEOUT, {
+            "connected": False,
+            "status": "timeout",
+            "elapsed_seconds": round(max(0.0, monotonic() - start), 3),
+            "message": (
+                "Activation link was not confirmed before the timeout. "
+                "Run connect-start to generate a new activation link."
+            ),
+        }
+
     def download_report(self, arguments: dict, out: str | None, *, force: bool) -> dict:
         info = self.call_tool("myglico_report_pdf", arguments)
         download_path = str(info.get("download_path") or "")
@@ -347,6 +563,26 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("discovery", help="public discovery document (no auth)")
     sub.add_parser("connect-start", help="create a short-lived activation link and store token locally")
     sub.add_parser("connect-check", help="check whether the local/configured token is active")
+    wait = sub.add_parser(
+        "connect-wait",
+        help="poll until the activation link is confirmed (exit 0 connected, 2 timeout, 1 error)",
+    )
+    wait.add_argument(
+        "--fast-interval", type=float, default=DEFAULT_CONNECT_FAST_INTERVAL,
+        help="polling interval in seconds during the fast window (default: 5)",
+    )
+    wait.add_argument(
+        "--slow-interval", type=float, default=DEFAULT_CONNECT_SLOW_INTERVAL,
+        help="polling interval in seconds after the fast window (default: 10)",
+    )
+    wait.add_argument(
+        "--fast-window", type=float, default=DEFAULT_CONNECT_FAST_WINDOW,
+        help="duration in seconds of the fast polling window (default: 120)",
+    )
+    wait.add_argument(
+        "--timeout", type=float, default=DEFAULT_CONNECT_TIMEOUT,
+        help="total polling budget in seconds before timeout (default: 900)",
+    )
     sub.add_parser("tools", help="list MCP tools")
     sub.add_parser("me", help="token owner, timezone, scopes")
 
@@ -390,6 +626,15 @@ def main(argv: list[str] | None = None) -> int:
             result = client.connect_start()
         elif args.command == "connect-check":
             result = client.connect_check()
+        elif args.command == "connect-wait":
+            exit_code, result = client.connect_wait(
+                fast_interval=args.fast_interval,
+                slow_interval=args.slow_interval,
+                fast_window=args.fast_window,
+                timeout=args.timeout,
+            )
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return exit_code
         elif args.command == "tools":
             result = client.list_tools()
         elif args.command == "me":

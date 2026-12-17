@@ -35,7 +35,7 @@ Follow the **Connect the account** section in `SKILL.md` right away:
 1. Run `python3 <skills-dir>/myglico/scripts/myglico_mcp.py me`.
 2. If not connected (401 or "not connected"), run `python3 <skills-dir>/myglico/scripts/myglico_mcp.py connect-start`.
 3. Send the printed `activation_url` to the user. Ask them to open it, sign in with their MyGlico patient account, and click to connect the assistant.
-4. Once the user confirms, run `python3 <skills-dir>/myglico/scripts/myglico_mcp.py me` to confirm the connection is active. Never ask for or accept a token or password in chat.
+4. Right after sending `activation_url`, run `python3 <skills-dir>/myglico/scripts/myglico_mcp.py connect-wait` in the background (or wait for it if background commands are unavailable). When it exits `0`, spontaneously tell the user they are connected using plain language (without em dashes) and explain what they can do; if it exits `2`, let them know the link expired and offer to run `connect-start` again. Never ask for or accept a token or password in chat.
 
 ## 4. If you cannot install or run the helper
 
