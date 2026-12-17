@@ -36,7 +36,7 @@ If this skill is not yet installed locally, follow https://raw.githubusercontent
 - Always confirm before saving. Show the extracted value, date and time, timezone and context in one short message and wait for the user's explicit confirmation. The API rejects registrations without `user_confirmed=true`, and so does the helper.
 - Generate one idempotency key per confirmed reading, for example a UUID, and reuse that exact key on every retry of the same reading. A retry with the same key and payload returns the existing record with `duplicate=true` instead of creating a second reading. Never reuse a key for a different reading.
 - Register with `python3 <skill-dir>/scripts/myglico_mcp.py register --glucose <mg_dl> --measured-at <iso8601> --user-confirmed --idempotency-key <key> --source photo|audio|text|manual`, adding `--context` and `--notes` when the user provided them.
-- Report back the saved value, time and context, and say plainly when the result was a duplicate. After an uncertain failure or timeout, list recent readings before retrying, then retry with the same idempotency key if the reading is absent.
+- Report back the saved value, time and context, and say plainly when the result was a duplicate. The helper already performs short automatic retries on transient network failures, truncated responses and HTTP 502/503/504 with the same payload. If `register` still fails with an uncertain error (network failure, timeout or truncated response after retries), check `list` for the matching value, exact timestamp and context before concluding whether it was saved, and if it is absent and you register again, reuse the exact same `idempotency_key`. Never assume a failed registration succeeded without verifying.
 
 ## Consult readings and summaries
 
