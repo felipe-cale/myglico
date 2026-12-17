@@ -29,7 +29,7 @@
       "overview": "Overview",
       "myPanel": "My dashboard",
       "assistant": "Assistant",
-      "integrations": "Integrations",
+      "integrations": "Connected assistants",
       "whatsappAssistant": "Muse WhatsApp"
     },
     "footerText": "An experience designed to follow patients, recognize meaningful changes, and support decisions with more context.",
@@ -938,8 +938,9 @@
     "myPanel": "My dashboard",
     "patientDetail": "Patient dashboard",
     "conversation": "Conversation",
-    "integrations": "Integrations",
-    "whatsappAssistant": "Muse WhatsApp"
+    "integrations": "Connected assistants",
+    "whatsappAssistant": "Muse WhatsApp",
+    "connect": "Connect assistant"
   },
   "glicoAssistant": {
     "title": "Glico Assistant",
@@ -1190,74 +1191,93 @@
     "noPatientMatch": "No patient found."
   },
   "integrations": {
-    "title": "Integrations",
-    "intro": "Create a personal token so your agent (for example in Muse) can register glucose readings with your confirmation, check your history and download your PDF report through MyGlico. The token only accesses your patient account.",
-    "patientOnly": "Integration tokens are only available for patient accounts.",
-    "form": {
-      "name": "Token name",
-      "namePlaceholder": "E.g. Muse on my phone",
-      "expiry": "Expiry",
-      "expiryOptions": {
-        "30": "30 days",
-        "90": "90 days",
-        "365": "1 year",
-        "never": "No expiry"
-      },
-      "scopes": "Permissions",
-      "create": "Create token",
-      "creating": "Creating…",
-      "currentPassword": "Current password",
-      "currentPasswordHint": "Confirm your password to create a long-lived token.",
-      "neverExpiryWarning": "Tokens without expiry are discouraged: if one leaks, access continues until you revoke it. Prefer 90 days."
-    },
-    "scopes": {
-      "glucose:write": "register glucose readings (always after your confirmation)",
-      "glucose:read": "read readings and summaries",
-      "report:read": "download the clinical PDF report"
-    },
+    "title": "Connected assistants",
+    "intro": "See the assistants that can record your glucose readings with your confirmation, check your history and download your PDF report.",
+    "connectNewCta": "How to connect",
+    "connectNewHint": "To connect a new assistant, open the WhatsApp assistant page, copy the starter message and send it to Muse. It will send you a secure link to confirm here.",
+    "patientOnly": "Assistant connections are only available for patient accounts.",
     "errors": {
-      "nameRequired": "Give the token a name so you can recognise where it is used.",
-      "scopeRequired": "Select at least one permission.",
-      "limitReached": "You reached the active-token limit. Revoke an old token to create another.",
-      "createFailed": "The token could not be created. Try again.",
-      "revokeFailed": "The token could not be revoked. Try again.",
-      "passwordRequired": "Enter your current password to create the token.",
-      "invalidPassword": "Current password is incorrect.",
-      "alreadyCreated": "That token was already created by an earlier attempt and its secret cannot be shown again. Revoke it in the list below and create a new one."
-    },
-    "created": {
-      "title": "Token created",
-      "warning": "Copy the token now and keep it in a secret store. It will not be shown again — never paste it into chats, files or logs.",
-      "tokenLabel": "Your new integration token",
-      "copy": "Copy",
-      "copied": "Copied"
-    },
-    "mcp": {
-      "title": "Connect an MCP client",
-      "description": "Use this configuration in your MCP client, replacing <token> with the token created above. Agents can also use the REST API under /api/integration with the same Authorization header."
+      "notFound": "That connected assistant was not found.",
+      "rateLimited": "Too many attempts in a row. Wait a moment and try again.",
+      "revokeFailed": "Could not disconnect the assistant. Try again."
     },
     "list": {
-      "title": "Your tokens",
-      "description": "Revoked or expired tokens stop working immediately.",
-      "empty": "You have not created any integration token yet.",
-      "loadError": "Your tokens could not be loaded.",
-      "createdAt": "Created on {{date}}",
-      "lastUsedAt": "Last used: {{date}}",
-      "neverUsed": "never",
-      "expiresAt": "Expires on {{date}}",
-      "noExpiry": "No expiry",
-      "revoke": "Revoke"
+      "title": "Your assistants",
+      "description": "You can disconnect an assistant at any time. It loses access to your account immediately.",
+      "empty": "No connected assistants yet.",
+      "loadError": "Could not load your connected assistants.",
+      "createdAt": "Connected on {{date}}",
+      "lastUsedAt": "Last used on {{date}}",
+      "expiresAt": "Valid until {{date}}",
+      "noExpiry": "No expiration date",
+      "revoke": "Disconnect"
     },
     "status": {
-      "active": "Active",
-      "revoked": "Revoked",
+      "active": "Connected",
+      "revoked": "Disconnected",
       "expired": "Expired"
     },
     "revoke": {
-      "title": "Revoke token",
-      "description": "The token “{{name}}” will stop working immediately. Anything using it will need a new token.",
-      "confirm": "Revoke token",
-      "revoking": "Revoking…"
+      "title": "Disconnect assistant",
+      "description": "The assistant “{{name}}” will lose access to your account immediately. If you want to use it again later, ask for a new link on WhatsApp.",
+      "confirm": "Disconnect",
+      "revoking": "Disconnecting…"
+    }
+  },
+  "connect": {
+    "title": "Connect your assistant to MyGlico",
+    "subtitle": "Confirm below to allow the assistant to help with your tracking on WhatsApp.",
+    "loading": "Checking connection link…",
+    "loadErrorTitle": "Could not check the link",
+    "loadErrorBody": "Check your internet connection and try again.",
+    "retry": "Try again",
+    "loginRequired": {
+      "title": "Sign in to your account to continue",
+      "body": "For your security, you need to sign in to your MyGlico patient account before connecting the assistant. After signing in, you will return straight to this screen.",
+      "loginButton": "Sign in to my account",
+      "registerButton": "Create an account"
+    },
+    "ready": {
+      "title": "Ready to connect",
+      "titleWithName": "Connect to {{name}}'s account",
+      "intro": "Once you confirm, the connected assistant will be able to:",
+      "canWrite": "Record glucose readings only after your confirmation.",
+      "canRead": "Check your reading history and period summaries.",
+      "canReport": "Download your clinical PDF report when you ask.",
+      "validityNote": "This connection is valid for 90 days and you can disconnect anytime on the connected assistants page.",
+      "phishingWarning": "Warning: only confirm if you just asked your assistant for this link. Never confirm links sent by other people.",
+      "connectButton": "Connect my assistant",
+      "connecting": "Connecting…"
+    },
+    "success": {
+      "title": "Assistant connected!",
+      "body": "All set. Your MyGlico account is now connected to the assistant.",
+      "nextStep": "You can now go back to WhatsApp and let Muse know you confirmed the connection.",
+      "manageLink": "View connected assistants",
+      "dashboardLink": "Go to my dashboard"
+    },
+    "invalid": {
+      "invalidTitle": "Invalid link",
+      "invalidBody": "This connection link is not valid or is incomplete. Ask the assistant for a new link on WhatsApp.",
+      "expiredTitle": "This link has expired",
+      "expiredBody": "For your security, connection links expire after 15 minutes. Ask the assistant for a new link on WhatsApp.",
+      "usedTitle": "This link was already used",
+      "usedBody": "Each link works only once. If you need to connect again, ask the assistant for a new link on WhatsApp.",
+      "assistantPageLink": "View assistant instructions"
+    },
+    "blocked": {
+      "title": "Account cannot be connected",
+      "switchAccount": "Sign out and switch account"
+    },
+    "errors": {
+      "doctorAccount": "Doctor accounts cannot connect patient assistants. Sign in with a patient account to continue.",
+      "limitReached": "You reached the limit of connected assistants. Disconnect an old one on the connected assistants page before adding another.",
+      "expired": "This link has expired. Ask the assistant for a new link on WhatsApp.",
+      "alreadyUsed": "This link was already used. Ask the assistant for a new link on WhatsApp.",
+      "invalid": "This connection link is not valid. Ask the assistant for a new link on WhatsApp.",
+      "rateLimited": "Too many attempts in a row. Wait a moment and try again.",
+      "sessionExpired": "Your session expired. Sign in again to finish connecting your assistant.",
+      "generic": "Could not complete the connection. Try again."
     }
   },
   "errorPage": {
@@ -1280,13 +1300,13 @@
       "title": "Start now in 3 simple steps",
       "description": "Copy the ready-to-send message below, paste it into your WhatsApp chat with Muse, and follow its guidance to connect your account.",
       "textareaLabel": "Ready-to-send message to copy and paste into Muse on WhatsApp",
-      "message": "I want to connect my MyGlico account. Read the official instructions at {{url}}, install the MyGlico skill with its files, and guide me to sign in to my account and create my personal token on the secure page (I will never send a token or password here in the chat).",
+      "message": "I want to connect my MyGlico account. Read the official instructions at {{url}}, install the MyGlico skill with its files, and guide me using the secure connection link you generate so I can sign in to my account and confirm access (I will never send a password or code here in the chat).",
       "copy": "Copy message",
       "copied": "Copied!",
       "copiedFeedback": "Message copied to clipboard.",
       "hint": "If you prefer, tap the box above to select and copy the text manually.",
       "reassurance": "You authorize access from your account and can turn it off anytime in",
-      "manageLink": "Integrations"
+      "manageLink": "Connected assistants"
     },
     "steps": {
       "items": {
@@ -1365,7 +1385,7 @@
         },
         "disconnectAnytime": {
           "title": "Disconnect whenever you want",
-          "body": "Changed your mind or switched phones? You can end the connection anytime in Integrations."
+          "body": "Changed your mind or switched phones? You can end the connection anytime in Connected assistants."
         }
       }
     },

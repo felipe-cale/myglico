@@ -6,12 +6,14 @@ scope checks, confirmation rules and idempotency behave identically on both.
 
 from __future__ import annotations
 
+import base64
 import calendar
 import hashlib
 import hmac
 import json
 import re
 import secrets
+import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -31,6 +33,7 @@ from app.core.patient_time import (
 from app.core.config import get_settings
 from app.core.crypto import _key_from_hex
 from app.core.rate_limit import consume as consume_rate_limit
+from app.core.security import SessionPrincipal
 from app.models.entities import (
     GlucoseRecord, GlucoseRecordSource, Patient, ProvenanceEvent, UserAccount,
 )
@@ -50,6 +53,10 @@ SCOPE_DESCRIPTIONS = {
 MAX_ACTIVE_TOKENS = 10
 ALLOWED_EXPIRY_DAYS = (30, 90, 365)
 DEFAULT_EXPIRY_DAYS = 90
+CONNECT_CODE_TTL_SECONDS = 900
+CONNECT_DEFAULT_NAME = "MyGlico Assistant"
+CONNECT_CODE_CONTEXT = b"connect-code-v1"
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 GLUCOSE_MIN_MG_DL = 10.0
 GLUCOSE_MAX_MG_DL = 600.0
 SOURCES = ("photo", "audio", "text", "manual")
@@ -151,6 +158,16 @@ def serialize_token(token: IntegrationToken) -> dict[str, Any]:
     }
 
 
+def _active_token_count(db: Session, account_id: str, now: datetime) -> int:
+    return db.scalar(
+        select(func.count()).select_from(IntegrationToken).where(
+            IntegrationToken.user_account_id == account_id,
+            IntegrationToken.revoked_at.is_(None),
+            (IntegrationToken.expires_at.is_(None)) | (IntegrationToken.expires_at > now),
+        )
+    ) or 0
+
+
 def create_token(
     db: Session,
     *,
@@ -161,8 +178,6 @@ def create_token(
     expires_in_days: int | None,
     client_request_id: str | None = None,
 ) -> tuple[IntegrationToken, str]:
-    if account.is_demo:
-        raise HTTPException(status_code=403, detail="demo_account_cannot_create_tokens")
     clean_name = name.strip()
     if not clean_name or len(clean_name) > 80:
         raise HTTPException(status_code=422, detail="invalid_token_name")
@@ -182,14 +197,7 @@ def create_token(
         raise HTTPException(status_code=422, detail="invalid_expiry")
 
     now = datetime.utcnow()
-    active = db.scalar(
-        select(func.count()).select_from(IntegrationToken).where(
-            IntegrationToken.user_account_id == account.id,
-            IntegrationToken.revoked_at.is_(None),
-            (IntegrationToken.expires_at.is_(None)) | (IntegrationToken.expires_at > now),
-        )
-    ) or 0
-    if active >= MAX_ACTIVE_TOKENS:
+    if _active_token_count(db, account.id, now) >= MAX_ACTIVE_TOKENS:
         raise HTTPException(status_code=409, detail="token_limit_reached")
 
     plaintext = TOKEN_PREFIX + secrets.token_urlsafe(32)
@@ -229,10 +237,10 @@ def _bearer_value(request: Request) -> str | None:
     return value.strip()
 
 
-def _consume_auth_failure(ip_address: str) -> None:
-    allowed, retry_after = consume_rate_limit(
-        "integration_auth_fail", ip_address, ip_address
-    )
+def _consume_auth_failure(
+    ip_address: str, scope: str = "integration_auth_fail"
+) -> None:
+    allowed, retry_after = consume_rate_limit(scope, ip_address, ip_address)
     if not allowed:
         raise HTTPException(
             status_code=429, detail="rate_limited",
@@ -240,12 +248,17 @@ def _consume_auth_failure(ip_address: str) -> None:
         )
 
 
-def resolve_token(request: Request, db: Session) -> TokenPrincipal:
+def resolve_token(
+    request: Request,
+    db: Session,
+    *,
+    auth_fail_scope: str = "integration_auth_fail",
+) -> TokenPrincipal:
     """Authenticate a Bearer integration token or raise 401/429."""
     ip_address = request.client.host if request.client else "unknown"
     plaintext = _bearer_value(request)
     if not plaintext or not _TOKEN_RE.fullmatch(plaintext):
-        _consume_auth_failure(ip_address)
+        _consume_auth_failure(ip_address, scope=auth_fail_scope)
         raise HTTPException(
             status_code=401, detail="invalid_token",
             headers={"WWW-Authenticate": "Bearer"},
@@ -260,7 +273,7 @@ def resolve_token(request: Request, db: Session) -> TokenPrincipal:
         or token.revoked_at is not None
         or (token.expires_at is not None and token.expires_at <= now)
     ):
-        _consume_auth_failure(ip_address)
+        _consume_auth_failure(ip_address, scope=auth_fail_scope)
         raise HTTPException(
             status_code=401, detail="invalid_token",
             headers={"WWW-Authenticate": "Bearer"},
@@ -269,12 +282,11 @@ def resolve_token(request: Request, db: Session) -> TokenPrincipal:
     patient = db.get(Patient, token.patient_id)
     if (
         account is None
-        or account.is_demo
         or account.account_status != "active"
         or patient is None
         or patient.user_account_id != account.id
     ):
-        _consume_auth_failure(ip_address)
+        _consume_auth_failure(ip_address, scope=auth_fail_scope)
         raise HTTPException(
             status_code=401, detail="invalid_token",
             headers={"WWW-Authenticate": "Bearer"},
@@ -757,3 +769,197 @@ def report_download_info(
             "to the user. The PDF is not embedded in this result."
         ),
     }
+
+
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(value: str) -> bytes:
+    padding = "=" * (-len(value) % 4)
+    return base64.urlsafe_b64decode(value + padding)
+
+
+def _connect_signing_key() -> bytes:
+    raw_key = _key_from_hex(get_settings().lookup_hmac_key, "MYGLICO_LOOKUP_HMAC_KEY")
+    return hmac.new(raw_key, CONNECT_CODE_CONTEXT, hashlib.sha256).digest()
+
+
+def start_connect() -> dict[str, Any]:
+    """Generate an inactive personal token and a short-lived signed activation link."""
+    plaintext = TOKEN_PREFIX + secrets.token_urlsafe(32)
+    hashed = token_hash(plaintext)
+    prefix = plaintext[:20]
+    scopes = list(SCOPES)
+    payload = {
+        "th": hashed,
+        "tp": prefix,
+        "sc": scopes,
+        "exp": int(time.time()) + CONNECT_CODE_TTL_SECONDS,
+        "n": secrets.token_urlsafe(12),
+    }
+    payload_b64 = _b64url_encode(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    signature = hmac.new(
+        _connect_signing_key(), payload_b64.encode("ascii"), hashlib.sha256
+    ).digest()
+    code = f"{payload_b64}.{_b64url_encode(signature)}"
+    activation_path = f"/connect?code={code}"
+    base_url = get_settings().public_instance_url.rstrip("/")
+    return {
+        "token": plaintext,
+        "token_prefix": prefix,
+        "scopes": scopes,
+        "expires_in_seconds": CONNECT_CODE_TTL_SECONDS,
+        "token_expires_in_days": DEFAULT_EXPIRY_DAYS,
+        "activation_path": activation_path,
+        "activation_url": f"{base_url}{activation_path}",
+    }
+
+
+def verify_connect_code(code: str) -> tuple[dict[str, Any] | None, str | None]:
+    """Verify HMAC signature, schema, and expiry of an activation code."""
+    if not isinstance(code, str) or not code or len(code) > 2048:
+        return None, "invalid"
+    parts = code.split(".")
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        return None, "invalid"
+    payload_b64, sig_b64 = parts
+    try:
+        actual_sig = _b64url_decode(sig_b64)
+        expected_sig = hmac.new(
+            _connect_signing_key(), payload_b64.encode("ascii"), hashlib.sha256
+        ).digest()
+    except (ValueError, UnicodeEncodeError):
+        return None, "invalid"
+    if not hmac.compare_digest(actual_sig, expected_sig):
+        return None, "invalid"
+    try:
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None, "invalid"
+    if not isinstance(payload, dict):
+        return None, "invalid"
+
+    th = payload.get("th")
+    tp = payload.get("tp")
+    sc = payload.get("sc")
+    exp = payload.get("exp")
+    nonce = payload.get("n")
+    if (
+        not isinstance(th, str) or not _HEX64_RE.fullmatch(th)
+        or not isinstance(tp, str) or not tp.startswith(TOKEN_PREFIX) or len(tp) > 32
+        or not isinstance(sc, list) or not sc or any(s not in SCOPES for s in sc)
+        or isinstance(exp, bool) or not isinstance(exp, int)
+        or not isinstance(nonce, str) or not nonce
+    ):
+        return None, "invalid"
+    if exp <= int(time.time()):
+        return None, "expired"
+    return {**payload, "sc": [s for s in SCOPES if s in set(sc)]}, None
+
+
+def get_connect_status(
+    db: Session, code: str, principal: SessionPrincipal | None
+) -> dict[str, Any]:
+    """Return safe activation-page status without exposing health data or DB oracles."""
+    payload, err = verify_connect_code(code)
+    if err is not None or payload is None:
+        return {
+            "valid": False,
+            "status": err or "invalid",
+            "authenticated": principal is not None,
+        }
+    if principal is None:
+        return {
+            "valid": True,
+            "status": "needs_login",
+            "authenticated": False,
+            "expires_in_days": DEFAULT_EXPIRY_DAYS,
+            "scopes": payload["sc"],
+        }
+    if principal.patient is None:
+        return {
+            "valid": True,
+            "status": "doctor_not_allowed",
+            "authenticated": True,
+            "can_activate": False,
+            "reason": "patient_only",
+        }
+    existing = db.scalar(
+        select(IntegrationToken.id).where(IntegrationToken.token_hash == payload["th"])
+    )
+    if existing is not None:
+        return {
+            "valid": False,
+            "status": "already_used",
+            "authenticated": True,
+            "can_activate": False,
+            "reason": "activation_code_already_used",
+        }
+    return {
+        "valid": True,
+        "status": "ready",
+        "authenticated": True,
+        "can_activate": True,
+        "patient_name": principal.patient.name,
+        "expires_in_days": DEFAULT_EXPIRY_DAYS,
+        "scopes": payload["sc"],
+    }
+
+
+def activate_connect_code(
+    db: Session, *, code: str, principal: SessionPrincipal
+) -> IntegrationToken:
+    """Activate a signed connect code for a patient session (single-use)."""
+    if principal.patient is None:
+        raise HTTPException(status_code=403, detail="patient_only")
+    payload, err = verify_connect_code(code)
+    if err == "expired":
+        raise HTTPException(status_code=400, detail="expired_activation_code")
+    if err is not None or payload is None:
+        raise HTTPException(status_code=400, detail="invalid_activation_code")
+
+    existing = db.scalar(
+        select(IntegrationToken.id).where(IntegrationToken.token_hash == payload["th"])
+    )
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="activation_code_already_used")
+
+    now = datetime.utcnow()
+    if _active_token_count(db, principal.account.id, now) >= MAX_ACTIVE_TOKENS:
+        raise HTTPException(status_code=409, detail="token_limit_reached")
+
+    token = IntegrationToken(
+        user_account_id=principal.account.id,
+        patient_id=principal.patient.id,
+        name=CONNECT_DEFAULT_NAME,
+        token_prefix=payload["tp"],
+        token_hash=payload["th"],
+        scopes=payload["sc"],
+        created_at=now,
+        expires_at=now + timedelta(days=DEFAULT_EXPIRY_DAYS),
+    )
+    try:
+        db.add(token)
+        db.flush()
+        audit_event(
+            db,
+            activity_type="integration_token_created",
+            entity_type="integration_token",
+            entity_id=token.id,
+            actor_user_id=principal.account.id,
+            metadata={
+                "patient_id": principal.patient.id,
+                "scopes": payload["sc"],
+                "expires_at": _iso_z(token.expires_at),
+                "via": "connect",
+            },
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="activation_code_already_used") from None
+    db.refresh(token)
+    return token

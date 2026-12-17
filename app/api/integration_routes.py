@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.rate_limit import consume as consume_rate_limit
-from app.core.security import SessionPrincipal, require_session
+from app.core.security import SessionPrincipal, require_session, resolve_session
 from app.db.session import get_db
 from app.models.integration import IntegrationToken
 from app.services import integration as svc
@@ -57,6 +57,12 @@ class TokenCreatePayload(BaseModel):
         if not stripped:
             raise ValueError("name must not be blank")
         return stripped
+
+
+class ConnectActivatePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=1, max_length=2048)
 
 
 class GlucoseRegisterPayload(BaseModel):
@@ -118,13 +124,26 @@ class _McpReportArgs(_McpPeriodArgs):
 
 def discovery_payload(request: Request) -> dict[str, Any]:
     base_url = str(request.base_url).rstrip("/")
+    public_url = svc.get_settings().public_instance_url.rstrip("/")
     return {
         "service": "myglico",
         "name": "MyGlico",
         "instance_url": base_url,
-        "public_instance_url": svc.PUBLIC_INSTANCE_URL,
+        "public_instance_url": public_url,
         "token_page": "/integrations",
         "token_page_url": f"{base_url}/integrations",
+        "management_page": "/integrations",
+        "management_page_url": f"{base_url}/integrations",
+        "connect_page": "/connect",
+        "connect_page_url": f"{base_url}/connect",
+        "connect": {
+            "start": "POST /api/integration/connect/start",
+            "activate_page": "/connect",
+            "activate_url": f"{base_url}/connect",
+            "check": "GET /api/integration/connect/check",
+            "manage_page": "/integrations",
+            "manage_url": f"{base_url}/integrations",
+        },
         "discovery_url": f"{base_url}/api/integration/discovery",
         "mcp_endpoint": "/api/mcp",
         "mcp_url": f"{base_url}/api/mcp",
@@ -133,9 +152,11 @@ def discovery_payload(request: Request) -> dict[str, Any]:
             "header": "Authorization: Bearer <token>",
             "token_format": "myglico_pat_...",
             "how_to_get_a_token": (
-                "Log in as a patient and create a personal integration token "
-                "at /integrations. The token is shown once; store it in a "
-                "secret store, never in chat, files or logs."
+                "Call POST /api/integration/connect/start to generate a local "
+                "token and short-lived activation link (/connect?code=...). "
+                "Store the token locally, send the link to the patient to log in "
+                "and confirm the connection, and poll GET /api/integration/connect/check "
+                "with the Bearer token. Patients manage or disconnect assistants at /integrations."
             ),
         },
         "scopes": [
@@ -144,6 +165,8 @@ def discovery_payload(request: Request) -> dict[str, Any]:
         ],
         "tools": [tool["name"] for tool in MCP_TOOLS],
         "rest_endpoints": [
+            "POST /api/integration/connect/start",
+            "GET /api/integration/connect/check",
             "GET /api/integration/me",
             "POST /api/integration/glucose-records",
             "GET /api/integration/glucose-records",
@@ -220,8 +243,6 @@ def create_token(
             status_code=429, detail="rate_limited",
             headers={"Retry-After": str(retry_after)},
         )
-    if principal.account.is_demo:
-        raise HTTPException(status_code=403, detail="demo_account_cannot_create_tokens")
     if not verify_password(
         payload.current_password.get_secret_value(), principal.account.password_hash
     ):
@@ -272,6 +293,64 @@ def revoke_token(
         db.commit()
         db.refresh(token)
     return {"integration_token": svc.serialize_token(token)}
+
+
+# --------------------------------------------------------------------------
+# Simple assistant connect flow (public start -> patient session activate)
+# --------------------------------------------------------------------------
+
+def _rate_limit_or_429(scope: str, ip_address: str, identity: str) -> None:
+    allowed, retry_after = consume_rate_limit(scope, ip_address, identity)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="rate_limited",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+@router.post("/api/integration/connect/start")
+def connect_start(request: Request) -> dict[str, Any]:
+    ip_address = request.client.host if request.client else "unknown"
+    _rate_limit_or_429("integration_connect_start", ip_address, ip_address)
+    return svc.start_connect()
+
+
+@router.get("/api/integration/connect/status")
+def connect_status(
+    request: Request,
+    code: str = Query(default="", max_length=2048),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    ip_address = request.client.host if request.client else "unknown"
+    _rate_limit_or_429("integration_connect_status", ip_address, ip_address)
+    principal = resolve_session(request, db)
+    return svc.get_connect_status(db, code, principal)
+
+
+@router.post("/api/integration/connect/activate")
+def connect_activate(
+    payload: ConnectActivatePayload,
+    request: Request,
+    principal: SessionPrincipal = Depends(require_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    require_csrf(request, principal)
+    ip_address = request.client.host if request.client else "unknown"
+    _rate_limit_or_429("integration_connect_activate", ip_address, principal.account.id)
+    token = svc.activate_connect_code(db, code=payload.code, principal=principal)
+    return {
+        "activated": True,
+        "integration_token": svc.serialize_token(token),
+    }
+
+
+@router.get("/api/integration/connect/check")
+def connect_check(
+    request: Request, db: Session = Depends(get_db)
+) -> dict[str, bool]:
+    svc.resolve_token(request, db, auth_fail_scope="integration_connect_check")
+    return {"active": True}
 
 
 # --------------------------------------------------------------------------

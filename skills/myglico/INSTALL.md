@@ -33,8 +33,9 @@ Confirm it responds with discovery metadata from `https://myglico.vercel.app`.
 Follow the **Connect the account** section in `SKILL.md` right away:
 
 1. Run `python3 <skills-dir>/myglico/scripts/myglico_mcp.py me`.
-2. If not connected (401 or "not connected"), guide the user to sign in with their MyGlico patient account at `https://myglico.vercel.app/integrations` and create a personal token with only the minimal scopes they need (`glucose:write`, `glucose:read`, `report:read`).
-3. Have the user paste the token **only** on the secure connection page (`custom.myglico` in Muse, or `MYGLICO_TOKEN` from a secret store outside Muse). Never ask for or accept a token or password in chat.
+2. If not connected (401 or "not connected"), run `python3 <skills-dir>/myglico/scripts/myglico_mcp.py connect-start`.
+3. Send the printed `activation_url` to the user. Ask them to open it, sign in with their MyGlico patient account, and click to connect the assistant.
+4. Once the user confirms, run `python3 <skills-dir>/myglico/scripts/myglico_mcp.py me` to confirm the connection is active. Never ask for or accept a token or password in chat.
 
 ## 4. If you cannot install or run the helper
 
@@ -48,4 +49,4 @@ If your environment cannot download files, write to the skills directory, or exe
 
 - **Confirm before saving:** Always show the extracted glucose value, date/time, timezone, and context and wait for the user's explicit confirmation before registering a reading.
 - **Patient's own data only:** Each user connects their own patient account; never reuse another person's token or data.
-- **No secrets in chat:** Never ask for, accept, print, log, or store tokens or passwords in chat messages or plain files.
+- **No secrets in chat:** Never ask for, accept, print, or log tokens or passwords in chat messages. `connect-start` stores the inactive token locally with mode `0600` and outputs only the activation link.

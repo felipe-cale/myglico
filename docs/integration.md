@@ -1,21 +1,45 @@
 # MyGlico integration tokens, REST API and remote MCP
 
-Patients can create personal integration tokens so an agent (for example
-Muse, through the skill in `skills/myglico/`) can register glucose readings
-with the patient's confirmation, consult readings and summaries, and
-download the clinical PDF report. The public instance is
-https://myglico.vercel.app; discovery lives at
+Patients connect an assistant (for example Muse, through the skill in
+`skills/myglico/`) using the simple activation link flow at `/connect`, and
+can view or disconnect connected assistants at `/integrations`. The public
+instance is https://myglico.vercel.app; discovery lives at
 `GET /api/integration/discovery`.
 
 A token is not a password. It is bound to one patient account, carries
-narrow scopes, expires by default in 90 days, and can be revoked at any
-time at `/integrations`. Only an HMAC hash of the token is stored; the
-plaintext (`myglico_pat_...`) is shown exactly once at creation. Creating a
-token requires a patient session, CSRF, and re-entering the current
-password (step-up), because a token outlives the 12-hour browser session.
-Demo and doctor accounts cannot create tokens. At most 10 tokens may be
-active per account; expiry choices are 30, 90 or 365 days, or no expiry
-(discouraged in the UI).
+narrow scopes (`glucose:write`, `glucose:read`, `report:read`), expires by
+default in 90 days, and can be revoked at any time at `/integrations`. Only an
+HMAC hash of the token is stored; the plaintext (`myglico_pat_...`) is never
+stored on the server.
+
+## Simple assistant connection (`/connect`)
+
+1. The agent calls `POST /api/integration/connect/start` (public, IP rate-limited).
+   The server generates a `myglico_pat_...` token (inactive: no row is inserted
+   into `integration_tokens` yet, so `Bearer <token>` returns `401`), hashes it
+   into a signed HMAC activation code (`exp` 15 minutes, random nonce,
+   `MYGLICO_LOOKUP_HMAC_KEY` subkey `"connect-code-v1"`), and returns `token`
+   (only in this response), `activation_path`, `activation_url`,
+   `expires_in_seconds` (900), `scopes`, and `token_prefix`.
+2. The user opens `/connect?code=...` in the browser. `GET /api/integration/connect/status`
+   validates the signature and expiry (without exposing personal data or
+   database existence when unauthenticated). If not signed in, `/connect` sends
+   the user to `/login?next=/connect?code=...` and returns after login.
+3. Logged in as a patient (doctor accounts are blocked with `403`),
+   the user clicks to confirm, calling `POST /api/integration/connect/activate`
+   with session + CSRF + same-origin. This inserts a single-use row in
+   `integration_tokens` (unique `token_hash` prevents reuse even after
+   revocation, returning `409`), valid for 90 days.
+4. The agent verifies activation with `GET /api/integration/connect/check`
+   (returns `{"active": true}` or `401` without leaking personal data) or
+   `GET /api/integration/me`.
+
+Legacy manual token creation (`POST /api/integration/tokens` with
+`current_password` step-up) remains supported for API compatibility, while
+`/integrations` presents the simplified list of connected assistants with
+one-click disconnect (`POST /api/integration/tokens/{id}/revoke`).
+Doctor accounts cannot connect assistants or create tokens. At most
+10 active tokens are allowed per account.
 
 ## Scopes
 
@@ -33,7 +57,7 @@ Send the token only as a header, never in a URL or cookie:
 Authorization: Bearer myglico_pat_...
 ```
 
-Every Bearer call revalidates revocation, expiry, an active non-demo
+Every Bearer call revalidates revocation, expiry, an active
 account, the patient-account binding and the scope for the operation. The
 patient always comes from the token; no endpoint accepts a `patient_id`
 from the client. Invalid, expired and revoked tokens all return the same
@@ -45,6 +69,17 @@ generation; they are per-process fixed windows, so on Vercel they act as a
 brake, not a guarantee.
 
 ## REST endpoints
+
+Simple connection endpoints:
+
+- `POST /api/integration/connect/start` — public, IP rate-limited; generates
+  an inactive token and a 15-minute signed activation URL (`/connect?code=...`).
+- `GET /api/integration/connect/status?code=...` — checks code signature/expiry
+  (and patient eligibility/reuse when authenticated).
+- `POST /api/integration/connect/activate` — patient session + CSRF; activates
+  the token once (`409` on reuse, `403` for doctor accounts).
+- `GET /api/integration/connect/check` — Bearer token check returning
+  `{"active": true}` or `401` without personal data.
 
 Token management (browser session + `x-myglico-csrf` header, patients only):
 

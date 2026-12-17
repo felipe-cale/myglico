@@ -29,7 +29,7 @@
       "overview": "Visión general",
       "myPanel": "Mi panel",
       "assistant": "Asistente",
-      "integrations": "Integraciones",
+      "integrations": "Asistentes conectados",
       "whatsappAssistant": "Muse WhatsApp"
     },
     "footerText": "Una experiencia pensada para seguir a las personas, reconocer cambios relevantes y apoyar decisiones con más contexto.",
@@ -938,8 +938,9 @@
     "myPanel": "Mi panel",
     "patientDetail": "Panel del paciente",
     "conversation": "Conversación",
-    "integrations": "Integraciones",
-    "whatsappAssistant": "Muse WhatsApp"
+    "integrations": "Asistentes conectados",
+    "whatsappAssistant": "Muse WhatsApp",
+    "connect": "Conectar asistente"
   },
   "glicoAssistant": {
     "title": "Asistente Glico",
@@ -1190,74 +1191,93 @@
     "noPatientMatch": "Ningún paciente encontrado."
   },
   "integrations": {
-    "title": "Integraciones",
-    "intro": "Crea un token personal para que tu agente (por ejemplo en Muse) registre lecturas de glucemia con tu confirmación, consulte tu historial y descargue tu informe en PDF a través de MyGlico. El token solo accede a tu cuenta de paciente.",
-    "patientOnly": "Los tokens de integración solo están disponibles para cuentas de paciente.",
-    "form": {
-      "name": "Nombre del token",
-      "namePlaceholder": "Ej.: Muse en el celular",
-      "expiry": "Vencimiento",
-      "expiryOptions": {
-        "30": "30 días",
-        "90": "90 días",
-        "365": "1 año",
-        "never": "Sin vencimiento"
-      },
-      "scopes": "Permisos",
-      "create": "Crear token",
-      "creating": "Creando…",
-      "currentPassword": "Contraseña actual",
-      "currentPasswordHint": "Confirma tu contraseña para crear un token de larga duración.",
-      "neverExpiryWarning": "Los tokens sin vencimiento no se recomiendan: si se filtran, el acceso continúa hasta que los revoques. Prefiere 90 días."
-    },
-    "scopes": {
-      "glucose:write": "registrar lecturas de glucemia (siempre tras tu confirmación)",
-      "glucose:read": "consultar lecturas y resumen",
-      "report:read": "descargar el informe clínico en PDF"
-    },
+    "title": "Asistentes conectados",
+    "intro": "Consulta aquí los asistentes que pueden registrar tus lecturas de glucemia con tu confirmación, consultar tu historial y descargar tu informe en PDF.",
+    "connectNewCta": "Cómo conectar",
+    "connectNewHint": "Para conectar un nuevo asistente, abre la página del asistente en WhatsApp, copia el mensaje inicial y envíalo en el chat de Muse. Te enviará un enlace seguro para confirmar aquí.",
+    "patientOnly": "La conexión con asistentes solo está disponible para cuentas de paciente.",
     "errors": {
-      "nameRequired": "Dale un nombre al token para reconocer dónde se usa.",
-      "scopeRequired": "Selecciona al menos un permiso.",
-      "limitReached": "Alcanzaste el límite de tokens activos. Revoca un token antiguo para crear otro.",
-      "createFailed": "No se pudo crear el token. Inténtalo de nuevo.",
-      "revokeFailed": "No se pudo revocar el token. Inténtalo de nuevo.",
-      "passwordRequired": "Ingresa tu contraseña actual para crear el token.",
-      "invalidPassword": "La contraseña actual es incorrecta.",
-      "alreadyCreated": "Ese token ya fue creado en un intento anterior y su secreto no puede mostrarse de nuevo. Revócalo en la lista siguiente y crea otro."
-    },
-    "created": {
-      "title": "Token creado",
-      "warning": "Copia el token ahora y guárdalo en un almacén de secretos. No se mostrará de nuevo: no lo pegues en chats, archivos ni registros.",
-      "tokenLabel": "Tu nuevo token de integración",
-      "copy": "Copiar",
-      "copied": "Copiado"
-    },
-    "mcp": {
-      "title": "Conectar un cliente MCP",
-      "description": "Usa esta configuración en tu cliente MCP, reemplazando <token> por el token creado arriba. Los agentes también pueden usar la API REST en /api/integration con el mismo encabezado Authorization."
+      "notFound": "No se encontró ese asistente conectado.",
+      "rateLimited": "Demasiados intentos seguidos. Espera un momento e inténtalo de nuevo.",
+      "revokeFailed": "No se pudo desconectar el asistente. Inténtalo de nuevo."
     },
     "list": {
-      "title": "Tus tokens",
-      "description": "Los tokens revocados o vencidos dejan de funcionar de inmediato.",
-      "empty": "Todavía no creaste ningún token de integración.",
-      "loadError": "No se pudieron cargar tus tokens.",
-      "createdAt": "Creado el {{date}}",
-      "lastUsedAt": "Último uso: {{date}}",
-      "neverUsed": "nunca",
-      "expiresAt": "Vence el {{date}}",
-      "noExpiry": "Sin vencimiento",
-      "revoke": "Revocar"
+      "title": "Tus asistentes",
+      "description": "Puedes desconectar un asistente en cualquier momento. Dejará de acceder a tu cuenta de inmediato.",
+      "empty": "Ningún asistente conectado por el momento.",
+      "loadError": "No se pudieron cargar tus asistentes conectados.",
+      "createdAt": "Conectado el {{date}}",
+      "lastUsedAt": "Último uso el {{date}}",
+      "expiresAt": "Válido hasta el {{date}}",
+      "noExpiry": "Sin fecha de vencimiento",
+      "revoke": "Desconectar"
     },
     "status": {
-      "active": "Activo",
-      "revoked": "Revocado",
+      "active": "Conectado",
+      "revoked": "Desconectado",
       "expired": "Vencido"
     },
     "revoke": {
-      "title": "Revocar token",
-      "description": "El token «{{name}}» dejará de funcionar de inmediato. Lo que lo esté usando necesitará un token nuevo.",
-      "confirm": "Revocar token",
-      "revoking": "Revocando…"
+      "title": "Desconectar asistente",
+      "description": "El asistente «{{name}}» dejará de acceder a tu cuenta de inmediato. Si quieres usarlo de nuevo más adelante, pide un nuevo enlace por WhatsApp.",
+      "confirm": "Desconectar",
+      "revoking": "Desconectando…"
+    }
+  },
+  "connect": {
+    "title": "Conectar tu asistente a MyGlico",
+    "subtitle": "Confirma abajo para autorizar al asistente a ayudarte con tu seguimiento por WhatsApp.",
+    "loading": "Verificando el enlace de conexión…",
+    "loadErrorTitle": "No se pudo verificar el enlace",
+    "loadErrorBody": "Revisa tu conexión a internet e inténtalo de nuevo.",
+    "retry": "Intentar de nuevo",
+    "loginRequired": {
+      "title": "Inicia sesión en tu cuenta para continuar",
+      "body": "Por seguridad, debes iniciar sesión en tu cuenta de paciente de MyGlico antes de conectar el asistente. Después de iniciar sesión, volverás directo a esta pantalla.",
+      "loginButton": "Entrar en mi cuenta",
+      "registerButton": "Crear una cuenta"
+    },
+    "ready": {
+      "title": "Todo listo para conectar",
+      "titleWithName": "Conectar a la cuenta de {{name}}",
+      "intro": "Al confirmar, el asistente conectado podrá:",
+      "canWrite": "Registrar lecturas de glucemia siempre tras tu confirmación.",
+      "canRead": "Consultar tu historial de lecturas y resúmenes del período.",
+      "canReport": "Descargar tu informe clínico en PDF cuando se lo pidas.",
+      "validityNote": "La conexión vale por 90 días y puedes desconectarla cuando quieras en la página de asistentes conectados.",
+      "phishingWarning": "Atención: solo confirma si fuiste tú quien acaba de pedir este enlace a tu asistente. Nunca confirmes enlaces enviados por otras personas.",
+      "connectButton": "Conectar mi asistente",
+      "connecting": "Conectando…"
+    },
+    "success": {
+      "title": "¡Asistente conectado!",
+      "body": "Todo listo. Tu cuenta de MyGlico ya está conectada al asistente.",
+      "nextStep": "Ahora puedes volver a WhatsApp y avisarle a Muse que ya confirmaste la conexión.",
+      "manageLink": "Ver asistentes conectados",
+      "dashboardLink": "Ir a mi panel"
+    },
+    "invalid": {
+      "invalidTitle": "Enlace no válido",
+      "invalidBody": "Este enlace de conexión no es válido o está incompleto. Pide un nuevo enlace al asistente en WhatsApp.",
+      "expiredTitle": "Este enlace ha caducado",
+      "expiredBody": "Por seguridad, los enlaces de conexión caducan en 15 minutos. Pide un nuevo enlace al asistente en WhatsApp.",
+      "usedTitle": "Este enlace ya fue usado",
+      "usedBody": "Cada enlace funciona una sola vez. Si necesitas conectar de nuevo, pide un nuevo enlace al asistente en WhatsApp.",
+      "assistantPageLink": "Ver instrucciones del asistente"
+    },
+    "blocked": {
+      "title": "Cuenta no compatible con conexión",
+      "switchAccount": "Cerrar sesión y cambiar de cuenta"
+    },
+    "errors": {
+      "doctorAccount": "Las cuentas de médico no pueden conectar asistentes de paciente. Inicia sesión con una cuenta de paciente para continuar.",
+      "limitReached": "Alcanzaste el límite de asistentes conectados. Desconecta uno antiguo en la página de asistentes conectados antes de agregar otro.",
+      "expired": "Este enlace ha caducado. Pide un nuevo enlace al asistente en WhatsApp.",
+      "alreadyUsed": "Este enlace ya fue usado. Pide un nuevo enlace al asistente en WhatsApp.",
+      "invalid": "Este enlace de conexión no es válido. Pide un nuevo enlace al asistente en WhatsApp.",
+      "rateLimited": "Demasiados intentos seguidos. Espera un momento e inténtalo de nuevo.",
+      "sessionExpired": "Tu sesión caducó. Inicia sesión de nuevo para completar la conexión.",
+      "generic": "No se pudo completar la conexión. Inténtalo de nuevo."
     }
   },
   "errorPage": {
@@ -1280,13 +1300,13 @@
       "title": "Empieza ahora en 3 pasos simples",
       "description": "Copia el mensaje listo de abajo, pégalo en tu chat con Muse en WhatsApp y sigue sus indicaciones para conectar tu cuenta.",
       "textareaLabel": "Mensaje listo para copiar y enviar a Muse en WhatsApp",
-      "message": "Quiero conectar mi cuenta de MyGlico. Lee las instrucciones oficiales en {{url}}, instala la skill de MyGlico con sus archivos y guíame para iniciar sesión en mi cuenta y crear el token personal en la página segura (nunca voy a enviar token ni contraseña aquí en el chat).",
+      "message": "Quiero conectar mi cuenta de MyGlico. Lee las instrucciones oficiales en {{url}}, instala la skill de MyGlico con sus archivos y guíame con el enlace seguro de conexión que generes para iniciar sesión en mi cuenta y confirmar el acceso (nunca voy a enviar contraseña ni código aquí en el chat).",
       "copy": "Copiar mensaje",
       "copied": "¡Copiado!",
       "copiedFeedback": "Mensaje copiado al portapapeles.",
       "hint": "Si prefieres, toca la caja de arriba para seleccionar y copiar el texto manualmente.",
       "reassurance": "Tú autorizas el acceso desde tu cuenta y puedes desconectarlo cuando quieras en",
-      "manageLink": "Integraciones"
+      "manageLink": "Asistentes conectados"
     },
     "steps": {
       "items": {
@@ -1365,7 +1385,7 @@
         },
         "disconnectAnytime": {
           "title": "Desconecta cuando quieras",
-          "body": "¿Cambiaste de idea o de teléfono? Puedes cerrar la conexión en cualquier momento en Integraciones."
+          "body": "¿Cambiaste de idea o de teléfono? Puedes cerrar la conexión en cualquier momento en Asistentes conectados."
         }
       }
     },

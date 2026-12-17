@@ -7,7 +7,7 @@ description: Use when the user mentions MyGlico, myglico, glicemia, glucose read
 
 - Treat "myglico" as the public MyGlico instance at https://myglico.vercel.app unless the user explicitly names another instance. Each user connects their own patient account and token; never reuse another person's token or data.
 - Use the helper at `scripts/myglico_mcp.py` beside this skill, called by its full path, for every MyGlico operation. It speaks MCP to `POST /api/mcp` and downloads the PDF over REST with the same Bearer token.
-- Never ask for, accept, print, log or store the token in chat, files, command arguments or environment files. If the user pastes a token in chat anyway, do not repeat or save it; tell them to revoke it at /integrations and create a new one through the secure flow. In Muse the token lives in the secure `custom.myglico` connection. Outside Muse it comes from the `MYGLICO_TOKEN` environment variable injected by a secret store.
+- Never ask for, accept, print, log or store the token or password in chat, command arguments or environment files. If the user pastes a token in chat anyway, do not repeat or save it; tell them to disconnect it at /integrations and connect again through the activation link flow. In Muse, the token can live in `custom.myglico` or in the local file `~/.local/share/myglico/token` (0600) managed by `connect-start`. Outside Muse it can also come from `MYGLICO_TOKEN`.
 
 ## Installation
 
@@ -15,13 +15,14 @@ If this skill is not yet installed locally, follow https://raw.githubusercontent
 
 ## Connect the account
 
-- Run `python3 <skill-dir>/scripts/myglico_mcp.py discovery` first when setup state is unknown. It needs no auth and confirms the instance, token page, MCP endpoint, scopes and tools.
-- Run `python3 <skill-dir>/scripts/myglico_mcp.py me` to check whether a token is already connected and which patient, timezone and scopes it has. A successful `me` means setup is done.
-- When `me` fails with 401 or "not connected", open https://myglico.vercel.app/integrations in the browser and let the user log in with their own MyGlico patient account. Doctor accounts cannot create integration tokens.
-- Ask the user to create a token there with only the scopes the task needs: `glucose:write` to register readings, `glucose:read` to list readings and summaries, `report:read` for the PDF report. Suggest 90 days of expiry unless the user prefers another option.
-- In Muse, save the token through the secure API-key flow from the `custom_connector_setup` skill: provider slug `myglico`, API host `myglico.vercel.app`, API-key auth sent as the `Authorization: Bearer <token>` header. The user pastes the token on the secure capture page, never in chat. The helper then reads it through Muse dynamic credentials as `custom.myglico`.
-- Outside Muse, tell the user to inject the token as `MYGLICO_TOKEN` from their secret store. Do not write it to a file for them.
-- After setup, run `me` again and confirm the patient name, timezone and scopes with the user before registering anything.
+- Run `python3 <skill-dir>/scripts/myglico_mcp.py discovery` first when setup state is unknown. It needs no auth and confirms the instance, endpoints, scopes and tools.
+- Run `python3 <skill-dir>/scripts/myglico_mcp.py me` (or `connect-check`) to check whether a token is already connected. A successful `me` means setup is done.
+- When `me` fails with 401 or "not connected":
+  1. Run `python3 <skill-dir>/scripts/myglico_mcp.py connect-start`. It generates a new inactive token, saves it locally at `~/.local/share/myglico/token` (mode 0600, inside a 0700 directory), and prints only `activation_url`, `expires_in_seconds` (900s / 15 minutes), and a short instruction (never the token).
+  2. Send `activation_url` to the user and ask them to open it in their browser, sign in with their MyGlico patient account (doctor accounts cannot connect), and click "Conectar meu assistente" (or "Connect my assistant").
+  3. After the user confirms they completed the screen, run `python3 <skill-dir>/scripts/myglico_mcp.py me` (or `connect-check`) to verify activation and confirm the patient name, timezone and scopes with the user before registering anything.
+- Alternative (advanced / secret store): if the user prefers injecting `MYGLICO_TOKEN` via environment or Muse `custom.myglico` (`custom_connector_setup` skill), the helper reads `MYGLICO_TOKEN` first, then `custom.myglico`, and falls back to `~/.local/share/myglico/token`.
+- To disconnect: tell the user to open https://myglico.vercel.app/integrations and click "Desconectar" (Disconnect), and remove `~/.local/share/myglico/token` if present.
 
 ## Register a reading
 
@@ -48,7 +49,7 @@ If this skill is not yet installed locally, follow https://raw.githubusercontent
 
 ## Errors and recovery
 
-- On 401, the token is missing, revoked or expired. Guide the user back to https://myglico.vercel.app/integrations to create a new token, save it through the secure flow again, and revoke the old one there if it still exists.
-- On 403 `insufficient_scope`, the token lacks the needed scope. Ask the user to create a token with that scope instead of retrying.
+- On 401, the token is missing, revoked, expired, or not yet activated. If the user has not confirmed the link yet, ask them to open the activation link and confirm, then run `me`. Otherwise run `connect-start` to issue a new activation link. They can disconnect old assistants at https://myglico.vercel.app/integrations and remove `~/.local/share/myglico/token`.
+- On 403 `insufficient_scope`, the token lacks the needed scope. Run `connect-start` to generate a new activation link with the required scopes, ask the user to confirm it, and verify with `me` instead of retrying.
 - On 409 `idempotency_key_conflict`, the key was already used for a different reading. Check recent readings with the user and only register again with a fresh key after a new confirmation.
 - On 429, wait and retry later. Do not hammer the endpoint or create extra tokens to bypass limits.

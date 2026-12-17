@@ -47,7 +47,11 @@ async function sendJson(path, options) {
     headers
   });
   if (!response.ok) {
-    if (response.status === 401) throw new Error("Unauthorized");
+    if (response.status === 401) {
+      const error = new Error("Unauthorized");
+      error.status = 401;
+      throw error;
+    }
     const error = new Error(`Request failed ${path}: ${response.status}`);
     error.status = response.status;
     // Machine-readable code (e.g. "context_changed") for callers that map errors to localized copy; never shown raw.
@@ -334,4 +338,10 @@ export function createIntegrationToken(payload) {
 }
 export function revokeIntegrationToken(id) {
   return integrationMutation(`/api/integration/tokens/${encodeURIComponent(id)}/revoke`);
+}
+export function fetchConnectStatus(code) {
+  return requestJson(`/api/integration/connect/status?code=${encodeURIComponent(code || "")}`, { background: true });
+}
+export function activateConnectCode(code) {
+  return integrationMutation("/api/integration/connect/activate", { code });
 }
