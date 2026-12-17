@@ -1,15 +1,18 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import useDocumentTitle from "../hooks/useDocumentTitle";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { login } from "../api";
 import { useAuth } from "../contexts/AuthContext";
 import PasswordVisibilityIcon from "../components/PasswordVisibilityIcon";
+import { safeNextPath } from "../utils/safeRedirect";
 
 export default function LoginPage() {
   const { t } = useTranslation();
   useDocumentTitle(t("documentTitle.login"));
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const nextPath = safeNextPath(searchParams.get("next"));
   const { refreshSession } = useAuth();
 
   const [email, setEmail] = useState("");
@@ -24,7 +27,7 @@ export default function LoginPage() {
     try {
       await login(email, password);
       await refreshSession();
-      navigate("/dashboard");
+      navigate(nextPath || "/dashboard", { replace: true });
     } catch (err) {
       // A timeout or a cancel from the loading overlay says nothing about the credentials.
       setError(t(err?.code === "timeout" || err?.code === "aborted" ? "common.requestStopped" : "auth.error"));
@@ -69,7 +72,7 @@ export default function LoginPage() {
           </button>
         </form>
         <p className="react-auth__switch">
-          {t("auth.noAccount")} <Link to="/register">{t("auth.register")}</Link>
+          {t("auth.noAccount")} <Link to={nextPath ? `/register?next=${encodeURIComponent(nextPath)}` : "/register"}>{t("auth.register")}</Link>
         </p>
       </section>
     </div>

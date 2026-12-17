@@ -475,8 +475,20 @@ def test_token_creation_step_up_csrf_origin_demo_and_double_submit(world: World,
         headers=_csrf(demo),
         json={"name": "demo", "scopes": ALL_SCOPES, "current_password": demo.password},
     )
-    assert demo_create.status_code == 403
-    assert demo_create.json()["detail"] == "demo_account_cannot_create_tokens"
+    assert demo_create.status_code == 201, demo_create.text
+    demo_token = demo_create.json()["token"]
+    assert demo_token.startswith("myglico_pat_")
+    demo_me = world.new_client().get("/api/integration/me", headers=_bearer(demo_token))
+    assert demo_me.status_code == 200, demo_me.text
+
+    doctor = world.doctor()
+    doc_create = doctor.client.post(
+        "/api/integration/tokens",
+        headers=_csrf(doctor),
+        json={"name": "doc", "scopes": ALL_SCOPES, "current_password": doctor.password},
+    )
+    assert doc_create.status_code == 403
+    assert doc_create.json()["detail"] == "patient_only"
 
 
 def test_bearer_only_via_header_and_payload_validation(world: World):

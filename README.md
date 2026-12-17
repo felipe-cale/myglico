@@ -286,11 +286,11 @@ Download the final PDF report:
 
 ## Token integration, REST API and MCP
 
-Patients can create personal integration tokens at `/integrations` (with
-current-password confirmation) so an agent can register glucose readings
-with the user's confirmation — by photo, audio or text — consult readings
-and summaries, and download the clinical PDF report for a period or the
-last 3 months. Access uses `Authorization: Bearer <token>` with
+Patients can connect an assistant via `/connect` (with one-click patient
+confirmation) and manage or disconnect assistants at `/integrations` so an
+agent can register glucose readings with the user's confirmation, consult
+readings and summaries, and download the clinical PDF report for a period or
+the last 3 months. Access uses `Authorization: Bearer <token>` with
 `glucose:write`, `glucose:read` and `report:read` scopes, idempotent
 registration, and a remote MCP endpoint at `POST /api/mcp`. The skill in
 `skills/myglico/` guides setup in Muse and other agents. Details,

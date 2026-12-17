@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     post_meal_max: float = 180.0
     semantic_base_uri: str = "https://myglico.local/resource/"
     semantic_vocab_uri: str = "https://myglico.local/vocab/"
+    public_instance_url: str = "https://myglico.vercel.app"
     # Secrets are supplied by the deployment environment; no key material is
     # stored in settings files or the database. Keep old key versions during
     # rotation so existing payloads remain decryptable.

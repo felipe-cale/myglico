@@ -10,6 +10,8 @@ Authentication, in order:
   2. Muse dynamic credentials: the `custom.myglico` connection, via
      dynamic_credentials.add_surrogate_to_request, when available. The real
      token never reaches this process.
+  3. Local token file created by `connect-start` (~/.local/share/myglico/token,
+     mode 0600 inside a 0700 directory), never printed or logged.
 
 MYGLICO_BASE_URL overrides the instance (default https://myglico.vercel.app).
 """
@@ -29,6 +31,48 @@ DEFAULT_BASE_URL = "https://myglico.vercel.app"
 PROTOCOL_VERSION = "2025-06-18"
 MUSE_CREDENTIAL = "custom.myglico"
 MUSE_DYNAMIC_CREDENTIALS_DIR = "/opt/muse/skills/custom-connector-setup/bin"
+DEFAULT_TOKEN_FILE = Path.home() / ".local" / "share" / "myglico" / "token"
+
+
+def _local_token_path() -> Path:
+    override = os.environ.get("MYGLICO_TOKEN_FILE", "").strip()
+    return Path(override).expanduser() if override else DEFAULT_TOKEN_FILE
+
+
+def _save_local_token(token: str) -> None:
+    path = _local_token_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_TRUNC
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    fd = os.open(path, flags, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+    except (AttributeError, OSError):
+        pass
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(token.strip() + "\n")
+
+
+def _read_local_token() -> str:
+    path = _local_token_path()
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return ""
+    try:
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            return handle.read().strip()
+    except OSError:
+        return ""
 
 
 class MyGlicoError(RuntimeError):
@@ -80,22 +124,35 @@ class Client:
             return
         # Muse: surrogate credential; the real token is swapped in on
         # approved egress to the registered host and never seen here.
-        if MUSE_DYNAMIC_CREDENTIALS_DIR not in sys.path:
-            sys.path.insert(0, MUSE_DYNAMIC_CREDENTIALS_DIR)
-        try:
-            from dynamic_credentials import DynamicCredentialError, add_surrogate_to_request
-        except ImportError as exc:
-            raise MyGlicoError(
-                "no MYGLICO_TOKEN and Muse dynamic credentials are unavailable; "
-                "set MYGLICO_TOKEN from a secret store"
-            ) from exc
-        try:
-            add_surrogate_to_request(request, MUSE_CREDENTIAL, allowed_hosts=[self.host])
-        except DynamicCredentialError as exc:
-            raise MyGlicoError(
-                "MyGlico is not connected in Muse yet (custom.myglico); "
-                "complete the secure API-key setup first"
-            ) from exc
+        if self.auth in {"auto", "muse"}:
+            if MUSE_DYNAMIC_CREDENTIALS_DIR not in sys.path:
+                sys.path.insert(0, MUSE_DYNAMIC_CREDENTIALS_DIR)
+            try:
+                from dynamic_credentials import DynamicCredentialError, add_surrogate_to_request
+                add_surrogate_to_request(request, MUSE_CREDENTIAL, allowed_hosts=[self.host])
+                return
+            except ImportError as exc:
+                if self.auth == "muse":
+                    raise MyGlicoError(
+                        "Muse dynamic credentials are unavailable; "
+                        "set MYGLICO_TOKEN or run connect-start"
+                    ) from exc
+            except DynamicCredentialError as exc:
+                if self.auth == "muse":
+                    raise MyGlicoError(
+                        "MyGlico is not connected in Muse yet (custom.myglico); "
+                        "complete the secure API-key setup first"
+                    ) from exc
+
+        local_token = _read_local_token()
+        if local_token:
+            request.add_header("Authorization", f"Bearer {local_token}")
+            return
+
+        raise MyGlicoError(
+            "MyGlico is not connected yet; run connect-start to generate an "
+            "activation link, or set MYGLICO_TOKEN"
+        )
 
     def _request(self, method: str, path: str, *, body: dict | None = None,
                  authenticated: bool = True) -> tuple[int, dict, bytes]:
@@ -188,6 +245,40 @@ class Client:
     def discovery(self) -> dict:
         return self._json("GET", "/api/integration/discovery", authenticated=False)
 
+    def connect_start(self) -> dict:
+        data = self._json("POST", "/api/integration/connect/start", authenticated=False)
+        token = str(data.get("token") or "").strip()
+        if not token:
+            raise MyGlicoError("MyGlico did not return an activation token")
+        activation_path = str(data.get("activation_path") or "")
+        parsed = urllib.parse.urlsplit(activation_path)
+        if (
+            parsed.scheme
+            or parsed.netloc
+            or not activation_path.startswith("/connect?code=")
+            or len(activation_path) <= len("/connect?code=")
+        ):
+            raise MyGlicoError("MyGlico returned an invalid activation path")
+        had_existing_token = bool(_read_local_token())
+        _save_local_token(token)
+        result = {
+            "activation_url": f"{self.base_url}{activation_path}",
+            "expires_in_seconds": data.get("expires_in_seconds"),
+            "instruction": (
+                "Open activation_url in your browser, sign in to your MyGlico "
+                "patient account if needed, and confirm to connect your assistant."
+            ),
+        }
+        if had_existing_token:
+            result["warning"] = (
+                "An existing local token was replaced; if you had an active "
+                "connection, the previous local token can no longer be used here."
+            )
+        return result
+
+    def connect_check(self) -> dict:
+        return self._json("GET", "/api/integration/connect/check", authenticated=True)
+
     def download_report(self, arguments: dict, out: str | None, *, force: bool) -> dict:
         info = self.call_tool("myglico_report_pdf", arguments)
         download_path = str(info.get("download_path") or "")
@@ -250,10 +341,12 @@ def _add_period(parser: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="MyGlico MCP/REST helper")
     parser.add_argument("--base-url", default=os.environ.get("MYGLICO_BASE_URL", DEFAULT_BASE_URL))
-    parser.add_argument("--auth", choices=["auto", "env", "muse"], default="auto")
+    parser.add_argument("--auth", choices=["auto", "env", "muse", "local"], default="auto")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("discovery", help="public discovery document (no auth)")
+    sub.add_parser("connect-start", help="create a short-lived activation link and store token locally")
+    sub.add_parser("connect-check", help="check whether the local/configured token is active")
     sub.add_parser("tools", help="list MCP tools")
     sub.add_parser("me", help="token owner, timezone, scopes")
 
@@ -293,6 +386,10 @@ def main(argv: list[str] | None = None) -> int:
         client = Client(args.base_url, auth=args.auth)
         if args.command == "discovery":
             result = client.discovery()
+        elif args.command == "connect-start":
+            result = client.connect_start()
+        elif args.command == "connect-check":
+            result = client.connect_check()
         elif args.command == "tools":
             result = client.list_tools()
         elif args.command == "me":
