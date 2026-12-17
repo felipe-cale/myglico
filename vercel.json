@@ -6,10 +6,19 @@
       "maxDuration": 30
     }
   },
+  "headers": [
+    {
+      "source": "/skill/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" }
+      ]
+    }
+  ],
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api/index" },
     { "source": "/health", "destination": "/api/index" },
     { "source": "/artifacts/:path*", "destination": "/api/index" },
-    { "source": "/((?!api/|artifacts/|health$).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|artifacts/|skill/|health$).*)", "destination": "/index.html" }
   ]
 }

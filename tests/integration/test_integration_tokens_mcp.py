@@ -1011,3 +1011,134 @@ def test_skill_helper_download_report_and_cli_error_handling(tmp_path, monkeypat
         client.download_report({}, str(target), force=False)
     client.download_report({}, str(target), force=True)
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+def test_disconnect_revokes_own_token_immediately_and_is_idempotent(world: World, db_session):
+    from sqlalchemy import func, select
+    from app.models.entities import ProvenanceEvent
+
+    anon = world.new_client()
+    discovery = anon.get("/api/integration/discovery")
+    assert discovery.status_code == 200
+    disc_data = discovery.json()
+    assert disc_data["connect"]["disconnect"] == "POST /api/integration/disconnect"
+    assert "POST /api/integration/disconnect" in disc_data["rest_endpoints"]
+
+    # Missing or malformed Bearer returns 401.
+    assert anon.post("/api/integration/disconnect").status_code == 401
+    assert anon.post("/api/integration/disconnect", headers=_bearer("not-a-token")).status_code == 401
+
+    patient_a = world.patient(display_name="Patient A")
+    patient_b = world.patient(display_name="Patient B")
+
+    tok_a1_resp = patient_a.client.post(
+        "/api/integration/tokens",
+        headers=_csrf(patient_a),
+        json={"name": "Assistant A1", "scopes": ALL_SCOPES, "current_password": patient_a.password},
+    )
+    assert tok_a1_resp.status_code == 201
+    tok_a1 = tok_a1_resp.json()["token"]
+    tok_a1_id = tok_a1_resp.json()["integration_token"]["id"]
+
+    tok_a2_resp = patient_a.client.post(
+        "/api/integration/tokens",
+        headers=_csrf(patient_a),
+        json={"name": "Assistant A2", "scopes": ALL_SCOPES, "current_password": patient_a.password},
+    )
+    assert tok_a2_resp.status_code == 201
+    tok_a2 = tok_a2_resp.json()["token"]
+
+    tok_b1_resp = patient_b.client.post(
+        "/api/integration/tokens",
+        headers=_csrf(patient_b),
+        json={"name": "Assistant B1", "scopes": ALL_SCOPES, "current_password": patient_b.password},
+    )
+    assert tok_b1_resp.status_code == 201
+    tok_b1 = tok_b1_resp.json()["token"]
+
+    # Disconnect with A1 revokes A1 immediately.
+    disc_resp = anon.post("/api/integration/disconnect", headers=_bearer(tok_a1))
+    assert disc_resp.status_code == 200, disc_resp.text
+    assert "no-store" in disc_resp.headers.get("cache-control", "")
+    assert tok_a1 not in disc_resp.text
+    body = disc_resp.json()
+    assert body["disconnected"] is True
+    assert body["integration_token"]["id"] == tok_a1_id
+    assert body["integration_token"]["status"] == "revoked"
+    assert body["integration_token"]["revoked_at"] is not None
+
+    # Subsequent calls with A1 return 401 immediately (me, mcp, disconnect).
+    assert anon.get("/api/integration/me", headers=_bearer(tok_a1)).status_code == 401
+    assert _mcp(anon, tok_a1, "tools/list", {}).status_code == 401
+    assert anon.post("/api/integration/disconnect", headers=_bearer(tok_a1)).status_code == 401
+
+    # Other tokens (same account A2 and other account B1) remain active.
+    assert anon.get("/api/integration/me", headers=_bearer(tok_a2)).status_code == 200
+    assert anon.get("/api/integration/me", headers=_bearer(tok_b1)).status_code == 200
+
+    # Session revoke on already-disconnected A1 is idempotent and does not duplicate audit events.
+    events_before = db_session.scalar(
+        select(func.count()).select_from(ProvenanceEvent).where(
+            ProvenanceEvent.entity_id == tok_a1_id,
+            ProvenanceEvent.activity_type == "integration_token_revoked",
+        )
+    )
+    assert events_before == 1
+    session_revoke = patient_a.client.post(
+        f"/api/integration/tokens/{tok_a1_id}/revoke", headers=_csrf(patient_a)
+    )
+    assert session_revoke.status_code == 200
+    assert session_revoke.json()["integration_token"]["status"] == "revoked"
+    events_after = db_session.scalar(
+        select(func.count()).select_from(ProvenanceEvent).where(
+            ProvenanceEvent.entity_id == tok_a1_id,
+            ProvenanceEvent.activity_type == "integration_token_revoked",
+        )
+    )
+    assert events_after == 1
+
+
+def test_revoke_token_race_does_not_duplicate_audit_event(world: World, db_session):
+    from datetime import datetime
+    from sqlalchemy import func, select, update
+    from sqlalchemy.orm import Session
+    from app.models.entities import ProvenanceEvent
+    from app.models.integration import IntegrationToken
+    from app.services.integration import revoke_token
+
+    patient = world.patient(display_name="Race Patient")
+    tok_resp = patient.client.post(
+        "/api/integration/tokens",
+        headers=_csrf(patient),
+        json={"name": "Race Token", "scopes": ALL_SCOPES, "current_password": patient.password},
+    )
+    assert tok_resp.status_code == 201
+    tok_id = tok_resp.json()["integration_token"]["id"]
+
+    # Simulate a stale ORM instance where revoked_at is still None in memory,
+    # while a concurrent session has already set revoked_at in the database.
+    stale_token = db_session.get(IntegrationToken, tok_id)
+    assert stale_token is not None
+    assert stale_token.revoked_at is None
+
+    with Session(bind=db_session.get_bind()) as concurrent_db:
+        concurrent_db.execute(
+            update(IntegrationToken)
+            .where(IntegrationToken.id == tok_id)
+            .values(revoked_at=datetime.utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        concurrent_db.commit()
+
+    assert stale_token.revoked_at is None
+
+    revoked = revoke_token(db_session, stale_token, actor_user_id=stale_token.user_account_id)
+    assert revoked.revoked_at is not None
+
+    event_count = db_session.scalar(
+        select(func.count()).select_from(ProvenanceEvent).where(
+            ProvenanceEvent.entity_id == tok_id,
+            ProvenanceEvent.activity_type == "integration_token_revoked",
+        )
+    )
+    assert event_count == 0

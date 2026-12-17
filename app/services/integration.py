@@ -158,6 +158,40 @@ def serialize_token(token: IntegrationToken) -> dict[str, Any]:
     }
 
 
+def revoke_token(
+    db: Session,
+    token: IntegrationToken,
+    *,
+    actor_user_id: str,
+) -> IntegrationToken:
+    """Revoke an integration token immediately and record a secret-free audit event."""
+    if token.revoked_at is None:
+        now = datetime.utcnow()
+        result = db.execute(
+            update(IntegrationToken)
+            .where(
+                IntegrationToken.id == token.id,
+                IntegrationToken.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount == 1:
+            audit_event(
+                db,
+                activity_type="integration_token_revoked",
+                entity_type="integration_token",
+                entity_id=token.id,
+                actor_user_id=actor_user_id,
+                metadata={"patient_id": token.patient_id},
+            )
+            db.commit()
+        else:
+            db.rollback()
+        db.refresh(token)
+    return token
+
+
 def _active_token_count(db: Session, account_id: str, now: datetime) -> int:
     return db.scalar(
         select(func.count()).select_from(IntegrationToken).where(

@@ -141,10 +141,17 @@ def discovery_payload(request: Request) -> dict[str, Any]:
             "activate_page": "/connect",
             "activate_url": f"{base_url}/connect",
             "check": "GET /api/integration/connect/check",
+            "disconnect": "POST /api/integration/disconnect",
             "manage_page": "/integrations",
             "manage_url": f"{base_url}/integrations",
         },
         "discovery_url": f"{base_url}/api/integration/discovery",
+        "skill": {
+            "install_url": f"{base_url}/skill/INSTALL.md",
+            "skill_url": f"{base_url}/skill/SKILL.md",
+            "helper_url": f"{base_url}/skill/scripts/myglico_mcp.py",
+            "version_url": f"{base_url}/skill/version.json",
+        },
         "mcp_endpoint": "/api/mcp",
         "mcp_url": f"{base_url}/api/mcp",
         "auth": {
@@ -156,7 +163,8 @@ def discovery_payload(request: Request) -> dict[str, Any]:
                 "token and short-lived activation link (/connect?code=...). "
                 "Store the token locally, send the link to the patient to log in "
                 "and confirm the connection, and poll GET /api/integration/connect/check "
-                "with the Bearer token. Patients manage or disconnect assistants at /integrations."
+                "with the Bearer token. Call POST /api/integration/disconnect with the "
+                "Bearer token to revoke it."
             ),
         },
         "scopes": [
@@ -167,6 +175,7 @@ def discovery_payload(request: Request) -> dict[str, Any]:
         "rest_endpoints": [
             "POST /api/integration/connect/start",
             "GET /api/integration/connect/check",
+            "POST /api/integration/disconnect",
             "GET /api/integration/me",
             "POST /api/integration/glucose-records",
             "GET /api/integration/glucose-records",
@@ -282,16 +291,7 @@ def revoke_token(
     )
     if token is None:
         raise HTTPException(status_code=404, detail="token_not_found")
-    if token.revoked_at is None:
-        token.revoked_at = datetime.utcnow()
-        svc.audit_event(
-            db, activity_type="integration_token_revoked",
-            entity_type="integration_token", entity_id=token.id,
-            actor_user_id=principal.account.id,
-            metadata={"patient_id": token.patient_id},
-        )
-        db.commit()
-        db.refresh(token)
+    svc.revoke_token(db, token, actor_user_id=principal.account.id)
     return {"integration_token": svc.serialize_token(token)}
 
 
@@ -351,6 +351,19 @@ def connect_check(
 ) -> dict[str, bool]:
     svc.resolve_token(request, db, auth_fail_scope="integration_connect_check")
     return {"active": True}
+
+
+@router.post("/api/integration/disconnect")
+def integration_disconnect(
+    request: Request, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    principal = svc.resolve_token(request, db)
+    svc._consume(principal, "integration_disconnect")
+    svc.revoke_token(db, principal.token, actor_user_id=principal.account.id)
+    return {
+        "disconnected": True,
+        "integration_token": svc.serialize_token(principal.token),
+    }
 
 
 # --------------------------------------------------------------------------
