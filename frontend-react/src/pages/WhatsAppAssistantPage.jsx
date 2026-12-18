@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../contexts/AuthContext";
 import useDocumentTitle from "../hooks/useDocumentTitle";
+import useIntegrationTokens from "../hooks/useIntegrationTokens";
+import ConnectedAccessList from "../components/ConnectedAccessList";
+import StateBlock from "../components/StateBlock";
 import { CameraIcon, MicIcon } from "../components/GlicoIcons";
 import { ChartLineIcon, CheckIcon, ChevronDownIcon, CopyIcon } from "../components/Icons";
 import { buildSkillInstallUrl } from "../utils/skillUrl";
@@ -54,11 +56,30 @@ export default function WhatsAppAssistantPage() {
   const { session } = useAuth();
   const [copied, setCopied] = useState(false);
   const promptInputRef = useRef(null);
+  const promptHeadingRef = useRef(null);
+  const connectedHeadingRef = useRef(null);
   const copyTimeoutRef = useRef(null);
+  const handledRevokeSeqRef = useRef(0);
   useDocumentTitle(t("documentTitle.whatsappAssistant"));
 
   const isPatient = Boolean(session?.patient?.id);
   const glicoEnabled = Boolean(session?.glicoEnabled);
+  const {
+    tokens,
+    loading,
+    loadError,
+    revokeTarget,
+    revoking,
+    revokeError,
+    lastRevoked,
+    load,
+    openRevoke,
+    closeRevoke,
+    handleRevoke
+  } = useIntegrationTokens({ enabled: isPatient });
+  const activeTokens = (tokens || []).filter((token) => token.status === "active");
+  const hasActiveAccess = isPatient && activeTokens.length > 0;
+  const isTokensLoading = isPatient && !loadError && (loading || tokens === null);
   const installGuideUrl = buildSkillInstallUrl(
     typeof window !== "undefined" ? window.location.origin : ""
   );
@@ -69,6 +90,16 @@ export default function WhatsAppAssistantPage() {
       window.clearTimeout(copyTimeoutRef.current);
     }
   }, []);
+
+  useEffect(() => {
+    if (!lastRevoked?.seq || lastRevoked.seq === handledRevokeSeqRef.current) return;
+    handledRevokeSeqRef.current = lastRevoked.seq;
+    const targetRef = activeTokens.length > 0 ? connectedHeadingRef : promptHeadingRef;
+    const frameId = window.requestAnimationFrame(() => {
+      targetRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [activeTokens.length, lastRevoked]);
 
   async function copyPrompt() {
     try {
@@ -93,10 +124,21 @@ export default function WhatsAppAssistantPage() {
         <div className="wa-hero__copy">
           <h1 id="wa-hero-heading">{t("whatsappAssistant.title")}</h1>
           <p className="wa-hero__body">{t("whatsappAssistant.subtitle")}</p>
+          {hasActiveAccess ? (
+            <p className="wa-hero__status">
+              <CheckIcon size={16} />
+              <span>{t("whatsappAssistant.connectedAccess.heroBadge")}</span>
+            </p>
+          ) : null}
           {isPatient ? (
             <div className="lp-actions lp-actions--on-dark">
-              <a href="#wa-start" className="lp-button lp-button--primary">
-                {t("whatsappAssistant.heroCta")}
+              <a
+                href={hasActiveAccess ? "#wa-connected" : "#wa-start"}
+                className="lp-button lp-button--primary"
+              >
+                {hasActiveAccess
+                  ? t("whatsappAssistant.connectedAccess.heroCta")
+                  : t("whatsappAssistant.heroCta")}
               </a>
             </div>
           ) : null}
@@ -120,10 +162,66 @@ export default function WhatsAppAssistantPage() {
         </div>
       </section>
 
+      <span className="react-wa__sr-status" role="status" aria-live="polite">
+        {lastRevoked ? t("integrations.revoke.successAnnouncement", { name: lastRevoked.name }) : ""}
+      </span>
+
+      {isPatient && loadError ? (
+        <section id="wa-connected" className="lp-feature wa-connected" aria-labelledby="wa-connected-heading">
+          <div className="wa-section-head">
+            <h2 id="wa-connected-heading" ref={connectedHeadingRef} tabIndex={-1}>
+              {t("whatsappAssistant.connectedAccess.title")}
+            </h2>
+          </div>
+          <StateBlock tone="danger" title={t("integrations.list.loadError")}>
+            <button type="button" className="react-button react-button--ghost" onClick={load}>
+              {t("common.retry")}
+            </button>
+          </StateBlock>
+        </section>
+      ) : isTokensLoading ? (
+        <section
+          id="wa-connected"
+          className="lp-feature wa-connected wa-connected--loading"
+          aria-labelledby="wa-connected-heading"
+          aria-busy="true"
+        >
+          <div className="wa-section-head">
+            <h2 id="wa-connected-heading" ref={connectedHeadingRef} tabIndex={-1}>
+              {t("whatsappAssistant.connectedAccess.title")}
+            </h2>
+          </div>
+          <p className="wa-connected__status" role="status">
+            {t("whatsappAssistant.connectedAccess.loading")}
+          </p>
+        </section>
+      ) : hasActiveAccess ? (
+        <section id="wa-connected" className="lp-feature wa-connected" aria-labelledby="wa-connected-heading">
+          <div className="wa-section-head">
+            <h2 id="wa-connected-heading" ref={connectedHeadingRef} tabIndex={-1}>
+              {t("whatsappAssistant.connectedAccess.title")}
+            </h2>
+            <p>{t("whatsappAssistant.connectedAccess.description")}</p>
+          </div>
+          <ConnectedAccessList
+            tokens={activeTokens}
+            showFullMeta={false}
+            revokeTarget={revokeTarget}
+            revoking={revoking}
+            revokeError={revokeError}
+            onRevokeRequest={openRevoke}
+            onRevokeConfirm={handleRevoke}
+            onRevokeCancel={closeRevoke}
+          />
+        </section>
+      ) : null}
+
       {isPatient ? (
         <section id="wa-start" className="lp-feature wa-start" aria-labelledby="wa-prompt-heading">
           <div className="wa-section-head">
-            <h2 id="wa-prompt-heading">{t("whatsappAssistant.prompt.title")}</h2>
+            <h2 id="wa-prompt-heading" ref={promptHeadingRef} tabIndex={-1}>
+              {t("whatsappAssistant.prompt.title")}
+            </h2>
             <p>{t("whatsappAssistant.prompt.description")}</p>
           </div>
 
@@ -162,13 +260,7 @@ export default function WhatsAppAssistantPage() {
                 {copied ? t("whatsappAssistant.prompt.copiedFeedback") : ""}
               </span>
             </div>
-            <p className="wa-reassurance">
-              {t("whatsappAssistant.prompt.reassurance")}{" "}
-              <Link to="/integrations" className="wa-inline-link">
-                {t("whatsappAssistant.prompt.manageLink")}
-              </Link>
-              .
-            </p>
+            <p className="wa-reassurance">{t("whatsappAssistant.prompt.reassurance")}</p>
           </div>
         </section>
       ) : (

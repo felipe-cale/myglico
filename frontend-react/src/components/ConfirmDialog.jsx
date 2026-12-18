@@ -22,7 +22,12 @@ export default function ConfirmDialog({
   const dialogRef = useRef(null);
   const cancelRef = useRef(null);
 
-  useFocusTrap(open, dialogRef, { initialFocusRef: cancelRef, onEscape: onCancel });
+  useFocusTrap(open, dialogRef, {
+    initialFocusRef: cancelRef,
+    onEscape: () => {
+      if (!busy) onCancel();
+    }
+  });
   useBodyScrollLock(open);
 
   if (!open) return null;
@@ -47,7 +52,13 @@ export default function ConfirmDialog({
           <div>
             <h3 id={titleId}>{title}</h3>
           </div>
-          <button type="button" className="react-dialog__close" onClick={onCancel} aria-label={t("common.closeDialog")}>
+          <button
+            type="button"
+            className="react-dialog__close"
+            onClick={onCancel}
+            disabled={busy}
+            aria-label={t("common.closeDialog")}
+          >
             <CloseIcon />
           </button>
         </div>
@@ -56,7 +67,7 @@ export default function ConfirmDialog({
           {children}
           {error ? <p className="react-form-message is-error" role="alert">{error}</p> : null}
           <div className="react-dialog__actions">
-            <button type="button" ref={cancelRef} className="react-button react-button--ghost" onClick={onCancel}>
+            <button type="button" ref={cancelRef} className="react-button react-button--ghost" onClick={onCancel} disabled={busy}>
               {cancelLabel}
             </button>
             <button type="button" className="react-button react-button--danger-solid" onClick={onConfirm} disabled={busy}>

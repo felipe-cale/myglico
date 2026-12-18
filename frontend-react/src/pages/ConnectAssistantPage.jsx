@@ -163,7 +163,7 @@ export default function ConnectAssistantPage() {
             </div>
             <p className="wa-reassurance">{t("connect.success.nextStep")}</p>
             <div className="lp-actions">
-              <Link to="/integrations" className="lp-button lp-button--secondary">
+              <Link to="/assistant/whatsapp" className="lp-button lp-button--secondary">
                 {t("connect.success.manageLink")}
               </Link>
               <Link to="/dashboard" className="lp-button lp-button--primary">
