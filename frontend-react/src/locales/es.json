@@ -1417,7 +1417,6 @@
     "connectedAccess": {
       "title": "Accesos conectados",
       "description": "Puedes desconectar conversando con Muse en WhatsApp. Si necesitas cerrar un acceso desde aquí, usa el botón de abajo.",
-      "heroBadge": "Acceso conectado",
       "heroCta": "Mis accesos conectados",
       "loading": "Comprobando accesos conectados…",
       "emptyTitle": "Ningún acceso conectado por ahora",

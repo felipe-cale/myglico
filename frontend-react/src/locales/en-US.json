@@ -1417,7 +1417,6 @@
     "connectedAccess": {
       "title": "Connected access",
       "description": "You can disconnect by chatting with Muse on WhatsApp. If you need to end access here, use the button below.",
-      "heroBadge": "Connected access",
       "heroCta": "My connected access",
       "loading": "Checking connected access…",
       "emptyTitle": "No connected access right now",
