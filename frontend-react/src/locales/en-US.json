@@ -296,7 +296,8 @@
       "measuredAtRequired": "Enter the reading date and time.",
       "glucoseRange": "Enter a glucose value greater than 0 and up to 1000 mg/dL.",
       "customContextRequired": "Describe the context or choose another option.",
-      "saveFailed": "Could not log the reading. Please try again."
+      "saveFailed": "Could not log the reading. Please try again.",
+      "onlyPatientCanRegister": "Only the patient themselves can register their readings."
     },
     "toggle": "Open form",
     "toggleClose": "Close form",
@@ -1163,6 +1164,7 @@
       "idempotency": "This confirmation conflicts with an earlier one. Refresh and review.",
       "sessionError": "Your session expired or the action is not allowed. Sign in again.",
       "notAllowed": "This action is not allowed for your profile.",
+      "onlyPatientCanRegister": "Only the patient themselves can register their readings.",
       "notFound": "We could not find this item or you do not have access to it.",
       "expired": "The proposal expired. Send the reading again.",
       "timeout": "Processing took too long. Try again or use manual entry.",
@@ -1416,8 +1418,11 @@
       "title": "Connected access",
       "description": "You can disconnect by chatting with Muse on WhatsApp. If you need to end access here, use the button below.",
       "heroBadge": "Connected access",
-      "heroCta": "View connected access",
-      "loading": "Checking connected access…"
+      "heroCta": "My connected access",
+      "loading": "Checking connected access…",
+      "emptyTitle": "No connected access right now",
+      "emptyDescription": "Once you connect Muse on WhatsApp, your active access will appear here so you can check or disconnect it anytime.",
+      "emptyCta": "Connect on WhatsApp"
     }
   }
 }

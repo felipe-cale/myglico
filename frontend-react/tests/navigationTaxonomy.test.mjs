@@ -287,7 +287,7 @@ test("menu hides Assistente Glico without orphan items when glicoEnabled is fals
   assert.deepEqual(extractNavLabels(doctorHtml, "react-nav"), ["Pacientes", "Questionamentos"]);
 });
 
-test("WhatsApp page without active access renders commercial page without empty management section", () => {
+test("WhatsApp page without active access renders hero access link, empty connected section, and start prompt", () => {
   resetTestState({
     session: {
       authenticated: true,
@@ -299,13 +299,16 @@ test("WhatsApp page without active access renders commercial page without empty 
   });
 
   const html = renderWithRouter(React.createElement(mod.WhatsAppAssistantPage), "/assistant/whatsapp", "pt-BR");
-  assert.ok(!html.includes("Acessos conectados"), "No empty management section when no active access");
-  assert.ok(!html.includes('href="#wa-connected"'));
-  assert.ok(html.includes('href="#wa-start"'), "Hero CTA points to starter prompt when not connected");
+  assert.ok(html.includes('href="#wa-start"'), "Hero CTA points to starter prompt");
+  assert.ok(html.includes('href="#wa-connected"'), "Hero secondary CTA points to connected access section");
+  assert.ok(html.includes("Meus acessos conectados"), "Hero secondary CTA uses layperson label");
+  assert.ok(html.includes('id="wa-connected"'), "Destination #wa-connected section exists when empty");
+  assert.ok(html.includes("Nenhum acesso conectado no momento"), "Empty state title is rendered");
+  assert.ok(html.includes("Conectar pelo WhatsApp"), "Empty state includes path to connect");
   assert.ok(html.includes('id="wa-start"'), "Commercial starter prompt section renders");
 });
 
-test("WhatsApp page renders loading state with aria-busy before tokens arrive", () => {
+test("WhatsApp page renders loading state with aria-busy and keeps hero access CTA before tokens arrive", () => {
   resetTestState({
     tokens: null,
     loading: true,
@@ -313,6 +316,8 @@ test("WhatsApp page renders loading state with aria-busy before tokens arrive", 
   });
 
   const html = renderWithRouter(React.createElement(mod.WhatsAppAssistantPage), "/assistant/whatsapp", "pt-BR");
+  assert.ok(html.includes('href="#wa-connected"'), "Loading must not hide hero access CTA");
+  assert.ok(html.includes("Meus acessos conectados"));
   assert.ok(html.includes('id="wa-connected"'));
   assert.ok(html.includes('aria-busy="true"'));
   assert.ok(html.includes("Verificando acessos conectados"));
@@ -326,12 +331,13 @@ test("WhatsApp page renders error state with retry button when loadError is true
   });
 
   const html = renderWithRouter(React.createElement(mod.WhatsAppAssistantPage), "/assistant/whatsapp", "pt-BR");
+  assert.ok(html.includes('href="#wa-connected"'));
   assert.ok(html.includes('id="wa-connected"'));
   assert.ok(html.includes("Não foi possível carregar seus assistentes conectados."));
   assert.ok(html.includes("Tentar novamente"));
 });
 
-test("WhatsApp page with active access renders hero signal, #wa-connected CTA, aria-label and card above wa-start", () => {
+test("WhatsApp page with active access renders hero signal, both hero CTAs, aria-label and card above wa-start", () => {
   resetTestState({
     session: {
       authenticated: true,
@@ -365,14 +371,30 @@ test("WhatsApp page with active access renders hero signal, #wa-connected CTA, a
   assert.ok(startIdx !== -1, "Expected wa-start section");
   assert.ok(connectedIdx < startIdx, "Acessos conectados should appear above wa-start");
   assert.ok(html.includes("wa-hero__status"), "Expected above-the-fold status pill in hero");
-  assert.ok(html.includes('href="#wa-connected"'), "Hero CTA should point to #wa-connected when active access exists");
+  assert.ok(html.includes('href="#wa-start"'), "Hero primary CTA should point to #wa-start");
+  assert.ok(html.includes('href="#wa-connected"'), "Hero secondary CTA should point to #wa-connected");
+  assert.ok(html.includes("Meus acessos conectados"));
   assert.ok(html.includes("Muse WhatsApp"));
   assert.ok(html.includes("Vale até"));
   assert.ok(html.includes('aria-label="Desconectar Muse WhatsApp"'));
   assert.ok(!html.includes("Old Assistant"), "Revoked tokens should not appear in active card");
 });
 
-test("WhatsApp page for doctor renders patient-only notice without connected section or start prompt", () => {
+test("WhatsApp page for unauthenticated visitor renders commercial page without access button or connected section", () => {
+  resetTestState({
+    session: null,
+    tokens: []
+  });
+
+  const html = renderWithRouter(React.createElement(mod.WhatsAppAssistantPage), "/assistant/whatsapp", "pt-BR");
+  assert.ok(!html.includes('href="#wa-connected"'), "Visitor must not see connected access button");
+  assert.ok(!html.includes("Meus acessos conectados"), "Visitor must not see connected access label");
+  assert.ok(!html.includes('id="wa-connected"'), "Visitor must not see connected access section");
+  assert.ok(!html.includes('href="#wa-start"'), "Visitor must not see patient-only hero CTA");
+  assert.ok(html.includes("wa-showcase"), "Commercial showcase remains visible");
+});
+
+test("WhatsApp page for doctor renders patient-only notice without access button, connected section or start prompt", () => {
   resetTestState({
     session: {
       authenticated: true,
@@ -387,9 +409,36 @@ test("WhatsApp page for doctor renders patient-only notice without connected sec
 
   const html = renderWithRouter(React.createElement(mod.WhatsAppAssistantPage), "/assistant/whatsapp", "pt-BR");
   assert.ok(html.includes("disponível apenas para contas de paciente"));
+  assert.ok(!html.includes('href="#wa-connected"'));
+  assert.ok(!html.includes("Meus acessos conectados"));
   assert.ok(!html.includes('id="wa-connected"'));
   assert.ok(!html.includes('id="wa-start"'));
   assert.ok(!html.includes('href="#wa-start"'));
+});
+
+test("WhatsApp page renders connected access CTA and destination anchor in all three locales", () => {
+  resetTestState({
+    session: {
+      authenticated: true,
+      glicoEnabled: true,
+      patient: { id: 42 },
+      account: { roles: ["patient"] }
+    },
+    tokens: []
+  });
+
+  const expectedByLocale = {
+    "pt-BR": "Meus acessos conectados",
+    "en-US": "My connected access",
+    es: "Mis accesos conectados"
+  };
+
+  for (const [locale, label] of Object.entries(expectedByLocale)) {
+    const html = renderWithRouter(React.createElement(mod.WhatsAppAssistantPage), "/assistant/whatsapp", locale);
+    assert.ok(html.includes(label), `Expected "${label}" in ${locale}`);
+    assert.ok(html.includes('href="#wa-connected"'), `Expected #wa-connected link in ${locale}`);
+    assert.ok(html.includes('id="wa-connected"'), `Expected #wa-connected anchor target in ${locale}`);
+  }
 });
 
 test("ConnectedAccessList renders revocation ConfirmDialog and locks controls while revoking", () => {
@@ -510,6 +559,10 @@ test("all three locales share identical keys, expected navigation labels, and no
   assert.equal(pt.whatsappAssistant.connectedAccess.title, "Acessos conectados");
   assert.equal(en.whatsappAssistant.connectedAccess.title, "Connected access");
   assert.equal(es.whatsappAssistant.connectedAccess.title, "Accesos conectados");
+
+  assert.equal(pt.whatsappAssistant.connectedAccess.heroCta, "Meus acessos conectados");
+  assert.equal(en.whatsappAssistant.connectedAccess.heroCta, "My connected access");
+  assert.equal(es.whatsappAssistant.connectedAccess.heroCta, "Mis accesos conectados");
 
   assert.ok(!/tokens?/i.test(en.connect.errors.limitReached), "en-US limitReached must avoid token jargon");
 });

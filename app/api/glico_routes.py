@@ -27,7 +27,10 @@ from app.services.glico import (
     cleanup_expired_glico_replays, create_proposal, invalidate_proposals, proposal_payload, require_csrf,
     release_media_job, reserve_media_job, serialize_proposal,
 )
-from app.services.manual_entry import create_manual_glucose_record
+from app.services.manual_entry import (
+    create_manual_glucose_record,
+    ensure_patient_can_register_glucose,
+)
 from app.core.patient_time import local_range_utc_bounds
 
 router = APIRouter()
@@ -318,6 +321,12 @@ def _make_proposal(db: Session, conversation: GlicoConversation, text: str,
     return None
 
 
+def _has_glucose_reading_trigger(text: str) -> bool:
+    if re.search(r"\b(?:mg\s*/?\s*dl|mmol\s*/?\s*l)\b", text, re.I):
+        return True
+    return any(10 <= float(raw.replace(",", ".")) <= 500 for raw in _reading_numbers(text))
+
+
 def _confident_reading(db: Session, conversation: GlicoConversation, principal: SessionPrincipal,
                        text: str) -> dict | None:
     """Suggest one reading for review without requiring a language model or explicit unit."""
@@ -370,8 +379,7 @@ def _language_model_result(db: Session, conversation: GlicoConversation, princip
         return None
     kind = intent["intent"]
     if kind == "record_reading":
-        if principal.doctor is not None:
-            raise HTTPException(status_code=403, detail="operation_not_allowed")
+        ensure_patient_can_register_glucose(principal, conversation.patient_id)
         value = intent["glucose_value"]
         # The model must not invent numbers: the value has to be present in what the user typed.
         # Spoken numbers ("cento e vinte") are transcribed as words, so audio is exempt; the
@@ -606,9 +614,11 @@ def send_message(conversation_id: str, payload: MessageRequest, request: Request
     if result is None:
         if item.patient_id is None:
             raise HTTPException(status_code=409, detail="context_changed")
-        if principal.doctor is not None and re.search(r"\b(mg\s*/?\s*dl|mmol\s*/?\s*l)\b", text, re.I):
-            raise HTTPException(status_code=403, detail="operation_not_allowed")
-        result = _make_proposal(db, item, text)
+        if principal.doctor is not None:
+            if _has_glucose_reading_trigger(text):
+                ensure_patient_can_register_glucose(principal, item.patient_id)
+        else:
+            result = _make_proposal(db, item, text)
     if result is None:
         result = {"type": "help", "answer_key": "glico.help.try_manual",
                   "links": ["/", "/patients"]}
@@ -643,6 +653,8 @@ def edit_proposal(proposal_id: str, payload: ProposalEdit, request: Request,
         raise HTTPException(status_code=410, detail="proposal_expired")
     if payload.version != item.version or payload.context_version != conversation.context_version or item.context_version != conversation.context_version:
         raise HTTPException(status_code=409, detail="proposal_version_conflict")
+    if item.kind == "glucose_single":
+        ensure_patient_can_register_glucose(principal, item.patient_id)
     allowed = ({"glucose_mg_dl", "original_value", "original_unit", "measured_at", "timezone", "context_label", "notes"}
                if item.kind == "glucose_single" else {"title", "content"} if item.kind == "investigation_open"
                else {"content"} if item.kind == "investigation_message" else set())
@@ -830,8 +842,7 @@ def confirm_proposal(proposal_id: str, payload: ConfirmRequest, request: Request
         return {"receipt": _receipt(execution)}
     if item.kind != "glucose_single":
         raise HTTPException(status_code=422, detail="operation_not_allowed")
-    if principal.doctor is not None:
-        raise HTTPException(status_code=403, detail="operation_not_allowed")
+    ensure_patient_can_register_glucose(principal, item.patient_id)
     try:
         glucose = float(fields["glucose_mg_dl"])
         measured = datetime.fromisoformat(fields["measured_at"])
@@ -916,7 +927,7 @@ async def unavailable_media(conversation_id: str, media_kind: str, request: Requ
         raise HTTPException(status_code=404, detail="resource_not_found")
     conversation = authorized_conversation(db, conversation_id, principal, lock=True)
     if media_kind == "image" and principal.doctor is not None:
-        raise HTTPException(status_code=403, detail="operation_not_allowed")
+        ensure_patient_can_register_glucose(principal, conversation.patient_id)
     try:
         requested_context = int(request.headers.get("x-glico-context-version", ""))
         request_id = request.headers.get("x-glico-request-id", "")
@@ -1033,7 +1044,9 @@ async def unavailable_media(conversation_id: str, media_kind: str, request: Requ
                     and getattr(get_settings(), "gemini_api_key", None)):
                 try:
                     spoken_result = _language_model_result(db, current, principal, text, [], spoken=True)
-                except HTTPException:
+                except HTTPException as exc:
+                    if exc.status_code == 403 and exc.detail == "only_patient_can_register":
+                        raise
                     spoken_result = None
             if spoken_result is not None:
                 if spoken_result.get("type") == "proposal":
@@ -1044,6 +1057,10 @@ async def unavailable_media(conversation_id: str, media_kind: str, request: Requ
                 # Only when the worker found no reading: a transcript with a trusted value is a
                 # reading to record, even if it contains words like "glicemia" that mean "query".
                 answer = _query_answer(db, current, text)
+                if (answer is None and principal.doctor is not None
+                        and current.patient_id is not None
+                        and _has_glucose_reading_trigger(text)):
+                    ensure_patient_can_register_glucose(principal, current.patient_id)
         if media_kind == "image" and any(re.fullmatch(r"\s*(hi|lo)\s*", t, re.I) for t in extracted_texts):
             # Meters print HI/LO outside their measuring range: never a numeric reading.
             answer = {"type": "clarification", "answer_key": "glico.reading.unsupported_signal"}
@@ -1051,22 +1068,26 @@ async def unavailable_media(conversation_id: str, media_kind: str, request: Requ
             answer = {"type": "clarification", "answer_key": "glico.help.try_manual"}
         if (answer is None and trusted_value is not None
                 and (media_kind == "image" or len(extracted_texts) == 1)
-                and current.patient_id is not None
-                and (media_kind == "image" or current.role == "patient")):
-            # The worker already isolated the reading; parse that value, not the
-            # surrounding OCR text (brand, date, clock), which reads as several values.
-            if media_kind == "image":
-                proposal_result = _make_proposal(db, current, f"{trusted_value:g} mg/dL")
-            else:
-                found = result.get("assessment", {}) if isinstance(result, dict) else {}
-                original, unit = found.get("candidate_original_value"), found.get("candidate_unit")
-                if (unit in {"mg/dL", "mmol/L"} and isinstance(original, (int, float))
-                        and not isinstance(original, bool)):
-                    proposal_result = _make_proposal(
-                        db, current, f"{original:g} {unit}",
-                        ["low_confidence"] if found.get("low_confidence") is True else None)
+                and current.patient_id is not None):
+            if principal.doctor is not None:
+                ensure_patient_can_register_glucose(principal, current.patient_id)
+            if (principal.patient is not None
+                    and principal.patient.id == current.patient_id
+                    and (media_kind == "image" or current.role == "patient")):
+                # The worker already isolated the reading; parse that value, not the
+                # surrounding OCR text (brand, date, clock), which reads as several values.
+                if media_kind == "image":
+                    proposal_result = _make_proposal(db, current, f"{trusted_value:g} mg/dL")
                 else:
-                    proposal_result = _make_proposal(db, current, text)
+                    found = result.get("assessment", {}) if isinstance(result, dict) else {}
+                    original, unit = found.get("candidate_original_value"), found.get("candidate_unit")
+                    if (unit in {"mg/dL", "mmol/L"} and isinstance(original, (int, float))
+                            and not isinstance(original, bool)):
+                        proposal_result = _make_proposal(
+                            db, current, f"{original:g} {unit}",
+                            ["low_confidence"] if found.get("low_confidence") is True else None)
+                    else:
+                        proposal_result = _make_proposal(db, current, text)
         if proposal_result and proposal_result.get("type") == "proposal" and not llm_proposal:
             proposal = db.get(GlicoProposal, proposal_result["proposal"]["id"])
             if float(proposal_result["proposal"]["fields"].get("glucose_mg_dl", -1)) != trusted_value:

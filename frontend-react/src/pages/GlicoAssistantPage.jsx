@@ -62,7 +62,10 @@ function errorKey(error) {
   const detail = error.detail;
   switch (error.status) {
     case 401: return "sessionError";
-    case 403: return detail === "csrf_failed" ? "sessionError" : "notAllowed";
+    case 403:
+      if (detail === "csrf_failed") return "sessionError";
+      if (detail === "only_patient_can_register") return "onlyPatientCanRegister";
+      return "notAllowed";
     case 404: return "notFound";
     case 409:
       if (detail === "idempotency_conflict") return "idempotency";

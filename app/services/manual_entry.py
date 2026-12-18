@@ -3,12 +3,27 @@
 from datetime import datetime
 from hashlib import sha256
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.patient_time import local_datetime_to_utc_naive, patient_local_date
+from app.core.security import SessionPrincipal
 from app.models.entities import GlucoseRecord, GlucoseRecordSource, Patient, ProvenanceEvent
 from app.services.analysis_queue import mark_analysis_pending
 from app.services.daily_metrics import refresh_basic_daily_metrics
+
+
+def ensure_patient_can_register_glucose(
+    principal: SessionPrincipal, patient_id: str | None
+) -> None:
+    """Allow glucose registration only when the authenticated patient owns the record."""
+    if (
+        principal.doctor is not None
+        or principal.patient is None
+        or not patient_id
+        or principal.patient.id != patient_id
+    ):
+        raise HTTPException(status_code=403, detail="only_patient_can_register")
 
 
 def _content_hash(payload: object) -> str:

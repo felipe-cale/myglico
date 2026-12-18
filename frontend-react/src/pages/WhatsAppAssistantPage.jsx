@@ -8,6 +8,7 @@ import StateBlock from "../components/StateBlock";
 import { CameraIcon, MicIcon } from "../components/GlicoIcons";
 import { ChartLineIcon, CheckIcon, ChevronDownIcon, CopyIcon } from "../components/Icons";
 import { buildSkillInstallUrl } from "../utils/skillUrl";
+import { preferredScrollBehavior } from "../hooks/usePrefersReducedMotion";
 
 const assetUrl = (path) => `${import.meta.env.BASE_URL}${path}`;
 const STEP_KEYS = ["copyPrompt", "sendToMuse", "followMuse"];
@@ -94,12 +95,23 @@ export default function WhatsAppAssistantPage() {
   useEffect(() => {
     if (!lastRevoked?.seq || lastRevoked.seq === handledRevokeSeqRef.current) return;
     handledRevokeSeqRef.current = lastRevoked.seq;
-    const targetRef = activeTokens.length > 0 ? connectedHeadingRef : promptHeadingRef;
     const frameId = window.requestAnimationFrame(() => {
-      targetRef.current?.focus();
+      connectedHeadingRef.current?.focus();
     });
     return () => window.cancelAnimationFrame(frameId);
-  }, [activeTokens.length, lastRevoked]);
+  }, [lastRevoked]);
+
+  function scrollToSection(event, sectionId, headingRef) {
+    event.preventDefault();
+    const target = document.getElementById(sectionId);
+    target?.scrollIntoView({ behavior: preferredScrollBehavior(), block: "start" });
+    if (typeof window !== "undefined" && window.history?.replaceState) {
+      window.history.replaceState(null, "", `#${sectionId}`);
+    }
+    window.requestAnimationFrame(() => {
+      headingRef.current?.focus({ preventScroll: true });
+    });
+  }
 
   async function copyPrompt() {
     try {
@@ -133,12 +145,18 @@ export default function WhatsAppAssistantPage() {
           {isPatient ? (
             <div className="lp-actions lp-actions--on-dark">
               <a
-                href={hasActiveAccess ? "#wa-connected" : "#wa-start"}
+                href="#wa-start"
                 className="lp-button lp-button--primary"
+                onClick={(event) => scrollToSection(event, "wa-start", promptHeadingRef)}
               >
-                {hasActiveAccess
-                  ? t("whatsappAssistant.connectedAccess.heroCta")
-                  : t("whatsappAssistant.heroCta")}
+                {t("whatsappAssistant.heroCta")}
+              </a>
+              <a
+                href="#wa-connected"
+                className="lp-button lp-button--secondary"
+                onClick={(event) => scrollToSection(event, "wa-connected", connectedHeadingRef)}
+              >
+                {t("whatsappAssistant.connectedAccess.heroCta")}
               </a>
             </div>
           ) : null}
@@ -166,53 +184,57 @@ export default function WhatsAppAssistantPage() {
         {lastRevoked ? t("integrations.revoke.successAnnouncement", { name: lastRevoked.name }) : ""}
       </span>
 
-      {isPatient && loadError ? (
-        <section id="wa-connected" className="lp-feature wa-connected" aria-labelledby="wa-connected-heading">
-          <div className="wa-section-head">
-            <h2 id="wa-connected-heading" ref={connectedHeadingRef} tabIndex={-1}>
-              {t("whatsappAssistant.connectedAccess.title")}
-            </h2>
-          </div>
-          <StateBlock tone="danger" title={t("integrations.list.loadError")}>
-            <button type="button" className="react-button react-button--ghost" onClick={load}>
-              {t("common.retry")}
-            </button>
-          </StateBlock>
-        </section>
-      ) : isTokensLoading ? (
+      {isPatient ? (
         <section
           id="wa-connected"
-          className="lp-feature wa-connected wa-connected--loading"
+          className={`lp-feature wa-connected${isTokensLoading ? " wa-connected--loading" : ""}`}
           aria-labelledby="wa-connected-heading"
-          aria-busy="true"
+          aria-busy={isTokensLoading ? "true" : undefined}
         >
           <div className="wa-section-head">
             <h2 id="wa-connected-heading" ref={connectedHeadingRef} tabIndex={-1}>
               {t("whatsappAssistant.connectedAccess.title")}
             </h2>
+            {hasActiveAccess ? (
+              <p>{t("whatsappAssistant.connectedAccess.description")}</p>
+            ) : null}
           </div>
-          <p className="wa-connected__status" role="status">
-            {t("whatsappAssistant.connectedAccess.loading")}
-          </p>
-        </section>
-      ) : hasActiveAccess ? (
-        <section id="wa-connected" className="lp-feature wa-connected" aria-labelledby="wa-connected-heading">
-          <div className="wa-section-head">
-            <h2 id="wa-connected-heading" ref={connectedHeadingRef} tabIndex={-1}>
-              {t("whatsappAssistant.connectedAccess.title")}
-            </h2>
-            <p>{t("whatsappAssistant.connectedAccess.description")}</p>
-          </div>
-          <ConnectedAccessList
-            tokens={activeTokens}
-            showFullMeta={false}
-            revokeTarget={revokeTarget}
-            revoking={revoking}
-            revokeError={revokeError}
-            onRevokeRequest={openRevoke}
-            onRevokeConfirm={handleRevoke}
-            onRevokeCancel={closeRevoke}
-          />
+          {loadError ? (
+            <StateBlock tone="danger" title={t("integrations.list.loadError")}>
+              <button type="button" className="react-button react-button--ghost" onClick={load}>
+                {t("common.retry")}
+              </button>
+            </StateBlock>
+          ) : isTokensLoading ? (
+            <p className="wa-connected__status" role="status">
+              {t("whatsappAssistant.connectedAccess.loading")}
+            </p>
+          ) : hasActiveAccess ? (
+            <ConnectedAccessList
+              tokens={activeTokens}
+              showFullMeta={false}
+              revokeTarget={revokeTarget}
+              revoking={revoking}
+              revokeError={revokeError}
+              onRevokeRequest={openRevoke}
+              onRevokeConfirm={handleRevoke}
+              onRevokeCancel={closeRevoke}
+            />
+          ) : (
+            <StateBlock
+              tone="neutral"
+              title={t("whatsappAssistant.connectedAccess.emptyTitle")}
+              description={t("whatsappAssistant.connectedAccess.emptyDescription")}
+            >
+              <a
+                href="#wa-start"
+                className="react-button react-button--ghost"
+                onClick={(event) => scrollToSection(event, "wa-start", promptHeadingRef)}
+              >
+                {t("whatsappAssistant.connectedAccess.emptyCta")}
+              </a>
+            </StateBlock>
+          )}
         </section>
       ) : null}
 
