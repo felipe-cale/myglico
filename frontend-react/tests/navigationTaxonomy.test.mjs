@@ -370,7 +370,7 @@ test("WhatsApp page with active access renders hero signal, both hero CTAs, aria
   assert.ok(connectedIdx !== -1, "Expected id=wa-connected section");
   assert.ok(startIdx !== -1, "Expected wa-start section");
   assert.ok(connectedIdx < startIdx, "Acessos conectados should appear above wa-start");
-  assert.ok(html.includes("wa-hero__status"), "Expected above-the-fold status pill in hero");
+  assert.ok(!html.includes("wa-hero__status"), "Hero status pill should not be rendered");
   assert.ok(html.includes('href="#wa-start"'), "Hero primary CTA should point to #wa-start");
   assert.ok(html.includes('href="#wa-connected"'), "Hero secondary CTA should point to #wa-connected");
   assert.ok(html.includes("Meus acessos conectados"));

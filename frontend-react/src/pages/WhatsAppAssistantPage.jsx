@@ -136,12 +136,6 @@ export default function WhatsAppAssistantPage() {
         <div className="wa-hero__copy">
           <h1 id="wa-hero-heading">{t("whatsappAssistant.title")}</h1>
           <p className="wa-hero__body">{t("whatsappAssistant.subtitle")}</p>
-          {hasActiveAccess ? (
-            <p className="wa-hero__status">
-              <CheckIcon size={16} />
-              <span>{t("whatsappAssistant.connectedAccess.heroBadge")}</span>
-            </p>
-          ) : null}
           {isPatient ? (
             <div className="lp-actions lp-actions--on-dark">
               <a
