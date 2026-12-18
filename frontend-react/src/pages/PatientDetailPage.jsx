@@ -402,7 +402,7 @@ export default function PatientDetailPage() {
   const isCompactMobile = useMediaQuery("(max-width: 640px)");
   const reducedMotion = usePrefersReducedMotion();
   const [periodFormOverride, setPeriodFormOverride] = useState(null);
-  const [manualOpen, setManualOpen] = useState(() => location.hash === "#new-reading");
+  const [manualOpen, setManualOpen] = useState(false);
   const [entrySaved, setEntrySaved] = useState(false);
   // The period sync below rewrites the URL (replace) and drops the hash, so the "#new-reading" intent is kept here.
   const pendingNewReadingRef = useRef(location.hash === "#new-reading");
@@ -699,8 +699,10 @@ export default function PatientDetailPage() {
   useEffect(() => {
     if (!data || !pendingNewReadingRef.current) return;
     pendingNewReadingRef.current = false;
-    setManualOpen(true);
-  }, [data, location.hash, location.key]);
+    if (session?.patient?.id && session.patient.id === data.patient?.id) {
+      setManualOpen(true);
+    }
+  }, [data, location.hash, location.key, session?.patient?.id]);
 
   useEffect(() => {
     if (!entrySaved) return undefined;

@@ -87,7 +87,11 @@ export default function ManualGlucoseEntryForm({ patientId, onCreated, open = fa
       onCreated?.(result.glucose_record);
       onClose?.();
     } catch (reason) {
-      setFeedback({ tone: "error", message: t("manualEntry.errors.saveFailed") });
+      const message =
+        reason?.detail === "only_patient_can_register"
+          ? t("manualEntry.errors.onlyPatientCanRegister")
+          : t("manualEntry.errors.saveFailed");
+      setFeedback({ tone: "error", message });
     } finally {
       setSubmitting(false);
     }

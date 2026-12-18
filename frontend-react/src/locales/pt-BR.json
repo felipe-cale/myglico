@@ -296,7 +296,8 @@
       "measuredAtRequired": "Informe a data e a hora da leitura.",
       "glucoseRange": "Informe um valor de glicemia maior que 0 e até 1000 mg/dL.",
       "customContextRequired": "Descreva o contexto ou escolha outra opção.",
-      "saveFailed": "Não foi possível registrar a leitura. Tente novamente."
+      "saveFailed": "Não foi possível registrar a leitura. Tente novamente.",
+      "onlyPatientCanRegister": "Somente o próprio paciente pode registrar suas leituras."
     },
     "toggle": "Abrir formulário",
     "toggleClose": "Fechar formulário",
@@ -1163,6 +1164,7 @@
       "idempotency": "Esta confirmação conflita com outra anterior. Atualize a tela e revise.",
       "sessionError": "Sua sessão expirou ou a ação não é permitida. Entre novamente.",
       "notAllowed": "Esta ação não é permitida para o seu perfil.",
+      "onlyPatientCanRegister": "Somente o próprio paciente pode registrar suas leituras.",
       "notFound": "Não encontramos este item ou você não tem acesso a ele.",
       "expired": "A proposta expirou. Envie a medição novamente.",
       "timeout": "O processamento demorou demais. Tente de novo ou use o registro manual.",
@@ -1416,8 +1418,11 @@
       "title": "Acessos conectados",
       "description": "Você pode desconectar conversando com o Muse no WhatsApp. Se precisar encerrar um acesso por aqui, use o botão abaixo.",
       "heroBadge": "Acesso conectado",
-      "heroCta": "Ver acessos conectados",
-      "loading": "Verificando acessos conectados…"
+      "heroCta": "Meus acessos conectados",
+      "loading": "Verificando acessos conectados…",
+      "emptyTitle": "Nenhum acesso conectado no momento",
+      "emptyDescription": "Quando você conectar o Muse no WhatsApp, o acesso ativo aparece aqui para você acompanhar ou desconectar quando quiser.",
+      "emptyCta": "Conectar pelo WhatsApp"
     }
   }
 }

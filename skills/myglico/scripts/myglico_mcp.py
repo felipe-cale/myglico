@@ -170,6 +170,159 @@ def _write_skill_check_state(state: dict) -> str | None:
         return f"could not persist skill check state ({path}): {exc}"
 
 
+def _reminder_state_path() -> Path:
+    override = os.environ.get("MYGLICO_REMINDER_STATE_FILE", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return _local_token_path().parent / "reminder.json"
+
+
+def _default_reminder_state() -> dict:
+    return {
+        "preference": "unset",
+        "snoozed_until": None,
+        "last_notified_at": None,
+        "last_reading_seen_at": None,
+    }
+
+
+def _read_reminder_state() -> dict:
+    path = _reminder_state_path()
+    if path.is_symlink():
+        raise MyGlicoError(f"refusing to read reminder state from symlink: {path}")
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except FileNotFoundError:
+        return _default_reminder_state()
+    except OSError as exc:
+        raise MyGlicoError(f"failed to read reminder state ({path}): {exc}") from exc
+    try:
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except ValueError:
+        return _default_reminder_state()
+    except OSError as exc:
+        raise MyGlicoError(f"failed to read reminder state ({path}): {exc}") from exc
+    if not isinstance(data, dict):
+        return _default_reminder_state()
+    preference = data.get("preference") if data.get("preference") in {"unset", "on", "off"} else "unset"
+    snoozed_until = data.get("snoozed_until") if isinstance(data.get("snoozed_until"), str) else None
+    if preference == "off":
+        snoozed_until = None
+    return {
+        "preference": preference,
+        "snoozed_until": snoozed_until,
+        "last_notified_at": data.get("last_notified_at") if isinstance(data.get("last_notified_at"), str) else None,
+        "last_reading_seen_at": data.get("last_reading_seen_at") if isinstance(data.get("last_reading_seen_at"), str) else None,
+    }
+
+
+def _write_reminder_state(state: dict) -> None:
+    path = _reminder_state_path()
+    if path.is_symlink():
+        raise MyGlicoError(f"refusing to write reminder state to symlink: {path}")
+    tmp_path: Path | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(path.parent, 0o700)
+        except OSError:
+            pass
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{path.name}.tmp.",
+            dir=str(path.parent),
+        )
+        tmp_path = Path(tmp_name)
+        try:
+            os.fchmod(fd, 0o600)
+        except (AttributeError, OSError):
+            pass
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(state, ensure_ascii=False, indent=2) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        if path.is_symlink():
+            raise MyGlicoError(f"refusing to write reminder state to symlink: {path}")
+        os.replace(tmp_path, path)
+        tmp_path = None
+        _fsync_dir(path.parent)
+    except MyGlicoError:
+        raise
+    except OSError as exc:
+        raise MyGlicoError(f"failed to write reminder state ({path}): {exc}") from exc
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _remove_reminder_state() -> bool:
+    path = _reminder_state_path()
+    try:
+        path.unlink()
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise MyGlicoError(
+            f"failed to remove local reminder state file: {exc}"
+        ) from exc
+
+
+def _validate_iso8601_timestamp(value: str) -> str:
+    text = value.strip()
+    if not text or ("T" not in text and "t" not in text and " " not in text):
+        raise MyGlicoError(
+            f"--last-reading-seen-at must be a valid ISO 8601 timestamp: {value}"
+        )
+    normalized = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        datetime.datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise MyGlicoError(
+            f"--last-reading-seen-at must be a valid ISO 8601 timestamp: {value}"
+        ) from exc
+    return text
+
+
+def reminder_state_command(args) -> dict:
+    """Local-only reminder preference; no server state is read or written."""
+    from datetime import datetime, timedelta, timezone
+
+    state = _read_reminder_state()
+    changed = False
+    if getattr(args, "preference", None):
+        state["preference"] = args.preference
+        changed = True
+    if getattr(args, "snooze_days", None) is not None:
+        if not 1 <= args.snooze_days <= 90:
+            raise MyGlicoError("snooze days must be between 1 and 90")
+        until = datetime.now(timezone.utc) + timedelta(days=args.snooze_days)
+        state["snoozed_until"] = until.isoformat().replace("+00:00", "Z")
+        changed = True
+    if getattr(args, "clear_snooze", False):
+        state["snoozed_until"] = None
+        changed = True
+    if getattr(args, "notified_now", False):
+        state["last_notified_at"] = (
+            datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        )
+        changed = True
+    if getattr(args, "last_reading_seen_at", None) is not None:
+        state["last_reading_seen_at"] = _validate_iso8601_timestamp(
+            args.last_reading_seen_at
+        )
+        changed = True
+    if state["preference"] == "off" and state["snoozed_until"] is not None:
+        state["snoozed_until"] = None
+        changed = True
+    if changed:
+        _write_reminder_state(state)
+    return state
+
+
 def _fsync_dir(path: Path) -> None:
     try:
         dfd = os.open(path, os.O_RDONLY)
@@ -647,6 +800,7 @@ class Client:
                 auth_source = self._last_auth_source
                 if auth_source == "local":
                     removed = _remove_local_token()
+                    _remove_reminder_state()
                     return {
                         "disconnected": True,
                         "status": "already_inactive",
@@ -686,6 +840,7 @@ class Client:
 
         if auth_source == "local":
             result["local_token_removed"] = _remove_local_token()
+            _remove_reminder_state()
             result["message"] = "Token revoked on MyGlico and removed from local storage."
         else:
             cred_name = "MYGLICO_TOKEN" if auth_source == "env" else MUSE_CREDENTIAL
@@ -1254,12 +1409,29 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--lang", choices=["pt-BR", "en-US", "es"], default="pt-BR")
     report.add_argument("--out", default=None, help="destination file path")
     report.add_argument("--force", action="store_true", help="overwrite --out if it exists")
+
+    reminder = sub.add_parser(
+        "reminder-state",
+        help="show or update the local-only subtle reminder preference",
+    )
+    reminder.add_argument("--preference", choices=["unset", "on", "off"], default=None)
+    reminder.add_argument("--snooze-days", type=int, default=None,
+                          help="snooze reminders for this many days (1-90)")
+    reminder.add_argument("--clear-snooze", action="store_true")
+    reminder.add_argument("--notified-now", action="store_true",
+                          help="record that a reminder was just sent")
+    reminder.add_argument("--last-reading-seen-at", default=None,
+                          help="ISO 8601 timestamp of the latest reading seen")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "reminder-state":
+            result = reminder_state_command(args)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
         client = Client(args.base_url, auth=args.auth)
         if args.command == "discovery":
             result = client.discovery()

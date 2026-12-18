@@ -42,7 +42,10 @@ from app.services.investigations import (
     append_message, close_investigation, defer_prompt, defer_prompt_batch, investigation_detail,
     investigation_list, open_investigation, notification_unread_summary,
 )
-from app.services.manual_entry import create_manual_glucose_record
+from app.services.manual_entry import (
+    create_manual_glucose_record,
+    ensure_patient_can_register_glucose,
+)
 from app.services.reports import (
     get_latest_patient_analytics_run, get_paginated_patients,
     get_patient_detail_context, get_patient_report_context,
@@ -1168,8 +1171,7 @@ def api_create_manual_glucose_record(
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
     patient = _require_patient_access(db, patient_id, principal)
-    if principal.patient is None or principal.patient.id != patient_id:
-        raise HTTPException(status_code=403, detail="Patient access required.")
+    ensure_patient_can_register_glucose(principal, patient_id)
     record = create_manual_glucose_record(
         db,
         patient=patient,

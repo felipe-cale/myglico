@@ -349,7 +349,7 @@ def test_doctor_must_select_currently_linked_patient(world: World):
         json={"text": "128 mg/dL", "context_version": selected.json()["context_version"],
               "client_request_id": str(uuid.uuid4())})
     assert forbidden_entry.status_code == 403
-    assert forbidden_entry.json()["detail"] == "operation_not_allowed"
+    assert forbidden_entry.json()["detail"] == "only_patient_can_register"
 
 
 def test_glico_faq_is_deterministic_and_proposal_edits_keep_immutable_revisions(world: World):
