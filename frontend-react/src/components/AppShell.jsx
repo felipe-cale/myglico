@@ -13,12 +13,12 @@ import useVisibleInterval from "../hooks/useVisibleInterval";
 const assetUrl = (path) => `${import.meta.env.BASE_URL}${path}`;
 const EMPTY_SUMMARY = { notifications_unread: 0, messages_unread: 0 };
 
-export default function AppShell({ children }) {
+export default function AppShell({ children, initialUnread = EMPTY_SUMMARY }) {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [unread, setUnread] = useState(EMPTY_SUMMARY);
+  const [unread, setUnread] = useState(initialUnread);
   const drawerRef = useRef(null);
   const drawerCloseRef = useRef(null);
 
@@ -72,8 +72,9 @@ export default function AppShell({ children }) {
 
   const messagesUnread = unread.messages_unread || 0;
   const investigationsActive = location.pathname.startsWith("/investigations");
-  const patientInvestigations = Boolean(session?.patient?.id);
-  const investigationsLabel = t(patientInvestigations ? "cscw.myInvestigations" : "cscw.investigations");
+  const isPatient = Boolean(session?.patient?.id);
+  const glicoEnabled = Boolean(session?.glicoEnabled);
+  const investigationsLabel = t(isPatient ? "cscw.myInvestigations" : "cscw.investigations");
 
   const renderNavigation = (linkClass) => {
     if (!authenticated) return null;
@@ -84,24 +85,19 @@ export default function AppShell({ children }) {
           end
           className={({ isActive }) => `${linkClass}${isActive && !location.hash ? " is-active" : ""}`}
         >
-          {t("appShell.nav.overview")}
+          {t(isPatient ? "appShell.nav.patientHome" : "appShell.nav.doctorHome")}
         </NavLink>
-        {session?.glicoEnabled ? (
-          <NavLink to="/glico" className={({ isActive }) => `${linkClass}${isActive ? " is-active" : ""}`}>
-            {t("appShell.nav.assistant")}
-          </NavLink>
-        ) : null}
-        {session?.patient?.id ? (
+        {isPatient ? (
           <NavLink to={`/patients/${session.patient.id}`} className={({ isActive }) => `${linkClass}${isActive ? " is-active" : ""}`}>
             {t("appShell.nav.myPanel")}
           </NavLink>
         ) : null}
-        {session?.patient?.id ? (
-          <NavLink to="/integrations" className={({ isActive }) => `${linkClass}${isActive ? " is-active" : ""}`}>
-            {t("appShell.nav.integrations")}
+        {glicoEnabled ? (
+          <NavLink to="/glico" className={({ isActive }) => `${linkClass}${isActive ? " is-active" : ""}`}>
+            {t("appShell.nav.assistant")}
           </NavLink>
         ) : null}
-        {session?.patient?.id ? (
+        {isPatient ? (
           <NavLink to="/assistant/whatsapp" className={({ isActive }) => `${linkClass}${isActive ? " is-active" : ""}`}>
             {t("appShell.nav.whatsappAssistant")}
           </NavLink>

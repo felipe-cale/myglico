@@ -26,11 +26,11 @@
     "mobileNavLabel": "Mobile navigation",
     "navLabel": "React navigation",
     "nav": {
-      "overview": "Overview",
-      "myPanel": "My dashboard",
-      "assistant": "Assistant",
-      "integrations": "Connected assistants",
-      "whatsappAssistant": "Muse WhatsApp"
+      "patientHome": "Home",
+      "doctorHome": "Patients",
+      "myPanel": "My readings",
+      "assistant": "Glico Assistant",
+      "whatsappAssistant": "Muse on WhatsApp"
     },
     "footerText": "An experience designed to follow patients, recognize meaningful changes, and support decisions with more context.",
     "footerDisclaimer": "MyGlico does not diagnose. Clinical decisions belong to your doctor."
@@ -314,14 +314,14 @@
     "hero": {
       "eyebrow": "Patient detail",
       "body": "This dashboard brings together the readings, indicators, and charts for the selected period.",
-      "backToOverview": "Back to overview",
+      "backToOverview": "Back to patients",
       "downloadReport": "Download Glucose Report",
       "periodAnalyzed": "Period analyzed",
       "defaultWindow": "Last 30 days with data.",
       "selectedDays": "Selected days ({{count}})",
       "referencePeriod": "Only these days are analyzed. Reference period: {{start}} to {{end}}.",
       "customWindow": "Custom {{count}}-day period chosen in the filter.",
-      "eyebrowSelf": "My dashboard",
+      "eyebrowSelf": "My readings",
       "bodySelf": "Here are your readings, indicators and charts for the selected period. Adjust the dates to look back at other moments.",
       "backHome": "Back to home",
       "measurementsBadge_zero": "No readings",
@@ -879,7 +879,7 @@
     "eyebrow": "My account",
     "greeting": "Hello, {{name}}",
     "body": "Here you follow a summary of your readings, the doctors who can see your data and the conversations about your glucose.",
-    "openPanel": "Open my full dashboard",
+    "openPanel": "Open my readings",
     "newReading": "Log a reading",
     "summary": {
       "eyebrow": "Personal summary",
@@ -935,11 +935,11 @@
     "register": "Create account",
     "patientHome": "Home",
     "doctorHome": "Patients",
-    "myPanel": "My dashboard",
+    "myPanel": "My readings",
     "patientDetail": "Patient dashboard",
     "conversation": "Conversation",
-    "integrations": "Connected assistants",
-    "whatsappAssistant": "Muse WhatsApp",
+    "integrations": "Connected access",
+    "whatsappAssistant": "Muse on WhatsApp",
     "connect": "Connect assistant"
   },
   "glicoAssistant": {
@@ -1047,7 +1047,7 @@
       "failed": "failed",
       "unknown": "unavailable"
     },
-    "viewPatientPanel": "View my dashboard",
+    "viewPatientPanel": "View my readings",
     "faq": {
       "title": "Frequent questions",
       "howLog": {
@@ -1191,10 +1191,10 @@
     "noPatientMatch": "No patient found."
   },
   "integrations": {
-    "title": "Connected assistants",
+    "title": "Connected access",
     "intro": "See the assistants that can record your glucose readings with your confirmation, check your history and download your PDF report.",
     "connectNewCta": "How to connect",
-    "connectNewHint": "To connect a new assistant, open the WhatsApp assistant page, copy the starter message and send it to Muse. It will send you a secure link to confirm here.",
+    "connectNewHint": "To connect a new assistant, open Muse on WhatsApp in the menu, copy the starter message, and send it in your Muse chat. Muse will send a secure link for you to confirm here.",
     "patientOnly": "Assistant connections are only available for patient accounts.",
     "errors": {
       "notFound": "That connected assistant was not found.",
@@ -1210,7 +1210,8 @@
       "lastUsedAt": "Last used on {{date}}",
       "expiresAt": "Valid until {{date}}",
       "noExpiry": "No expiration date",
-      "revoke": "Disconnect"
+      "revoke": "Disconnect",
+      "revokeAria": "Disconnect {{name}}"
     },
     "status": {
       "active": "Connected",
@@ -1221,7 +1222,8 @@
       "title": "Disconnect assistant",
       "description": "The assistant “{{name}}” will lose access to your account immediately. If you want to use it again later, ask for a new link on WhatsApp.",
       "confirm": "Disconnect",
-      "revoking": "Disconnecting…"
+      "revoking": "Disconnecting…",
+      "successAnnouncement": "Access {{name}} disconnected."
     }
   },
   "connect": {
@@ -1244,7 +1246,7 @@
       "canWrite": "Record glucose readings only after your confirmation.",
       "canRead": "Check your reading history and period summaries.",
       "canReport": "Download your clinical PDF report when you ask.",
-      "validityNote": "This connection is valid for 90 days and you can disconnect anytime on the connected assistants page.",
+      "validityNote": "This connection is valid for 90 days and you can disconnect anytime through the assistant or on the Muse on WhatsApp page.",
       "phishingWarning": "Warning: only confirm if you just asked your assistant for this link. Never confirm links sent by other people.",
       "connectButton": "Connect my assistant",
       "connecting": "Connecting…"
@@ -1253,8 +1255,8 @@
       "title": "Assistant connected!",
       "body": "All set. Your MyGlico account is now connected to the assistant.",
       "nextStep": "You can now go back to WhatsApp and let Muse know you confirmed the connection.",
-      "manageLink": "View connected assistants",
-      "dashboardLink": "Go to my dashboard"
+      "manageLink": "View connected access",
+      "dashboardLink": "Go to home"
     },
     "invalid": {
       "invalidTitle": "Invalid link",
@@ -1271,7 +1273,7 @@
     },
     "errors": {
       "doctorAccount": "Doctor accounts cannot connect patient assistants. Sign in with a patient account to continue.",
-      "limitReached": "You reached the limit of connected assistants. Disconnect an old one on the connected assistants page before adding another.",
+      "limitReached": "You reached the limit of connected access. Disconnect an old one through the assistant or on the Muse on WhatsApp page before adding another.",
       "expired": "This link has expired. Ask the assistant for a new link on WhatsApp.",
       "alreadyUsed": "This link was already used. Ask the assistant for a new link on WhatsApp.",
       "invalid": "This connection link is not valid. Ask the assistant for a new link on WhatsApp.",
@@ -1285,7 +1287,7 @@
     "imageAlt": "Glico, the MyGlico mascot, dizzy after a stumble",
     "title": "Oops! Something unexpected happened",
     "body": "Something unexpected happened and we could not finish. Please try again later.",
-    "bodyGlico": "Something unexpected happened and we could not finish. Please try again later. If you were logging a reading, check in “My dashboard” whether it was saved.",
+    "bodyGlico": "Something unexpected happened and we could not finish. Please try again later. If you were logging a reading, check in “My readings” whether it was saved.",
     "home": "Go to the start"
   },
   "whatsappAssistant": {
@@ -1305,8 +1307,7 @@
       "copied": "Copied!",
       "copiedFeedback": "Message copied to clipboard.",
       "hint": "If you prefer, tap the box above to select and copy the text manually.",
-      "reassurance": "You authorize access from your account and can turn it off anytime in",
-      "manageLink": "Connected assistants"
+      "reassurance": "You authorize access in your account and can disconnect anytime in the chat itself or from this page."
     },
     "steps": {
       "items": {
@@ -1385,7 +1386,7 @@
         },
         "disconnectAnytime": {
           "title": "Disconnect whenever you want",
-          "body": "Changed your mind or switched phones? You can end the connection anytime in Connected assistants."
+          "body": "Changed your mind or switched phones? Ask Muse to disconnect in the chat or end access from this page."
         }
       }
     },
@@ -1410,6 +1411,13 @@
           "answer": "Make sure you copied the full message using the button above and try sending it again. If it still doesn't connect, you can use Glico Assistant right here inside MyGlico."
         }
       }
+    },
+    "connectedAccess": {
+      "title": "Connected access",
+      "description": "You can disconnect by chatting with Muse on WhatsApp. If you need to end access here, use the button below.",
+      "heroBadge": "Connected access",
+      "heroCta": "View connected access",
+      "loading": "Checking connected access…"
     }
   }
 }

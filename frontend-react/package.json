@@ -10,7 +10,7 @@
     "prebuild": "node scripts/sync-skill-assets.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "test:unit": "node --test tests/safeRedirect.test.mjs tests/skillUrl.test.mjs",
+    "test:unit": "node --test tests/safeRedirect.test.mjs tests/skillUrl.test.mjs tests/integrationTokens.test.mjs tests/navigationTaxonomy.test.mjs",
     "test:e2e": "playwright test",
     "test:e2e:list": "playwright test --list"
   },
