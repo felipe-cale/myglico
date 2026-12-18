@@ -4719,6 +4719,13 @@ small {
   color: #dcebff;
 }
 
+.wa-hero__actions {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  max-width: 100%;
+}
+
 .wa-hero .wa-hero__note {
   display: flex;
   align-items: center;
@@ -5277,5 +5284,12 @@ small {
 
   .wa-bubble {
     max-width: 100%;
+  }
+}
+
+@media (max-width: 560px) {
+  .wa-hero__actions {
+    display: flex;
+    width: 100%;
   }
 }

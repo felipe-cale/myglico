@@ -136,28 +136,30 @@ export default function WhatsAppAssistantPage() {
         <div className="wa-hero__copy">
           <h1 id="wa-hero-heading">{t("whatsappAssistant.title")}</h1>
           <p className="wa-hero__body">{t("whatsappAssistant.subtitle")}</p>
-          {isPatient ? (
-            <div className="lp-actions lp-actions--on-dark">
-              <a
-                href="#wa-start"
-                className="lp-button lp-button--primary"
-                onClick={(event) => scrollToSection(event, "wa-start", promptHeadingRef)}
-              >
-                {t("whatsappAssistant.heroCta")}
-              </a>
-              <a
-                href="#wa-connected"
-                className="lp-button lp-button--secondary"
-                onClick={(event) => scrollToSection(event, "wa-connected", connectedHeadingRef)}
-              >
-                {t("whatsappAssistant.connectedAccess.heroCta")}
-              </a>
-            </div>
-          ) : null}
-          <p className="wa-hero__note">
-            <ShieldIcon />
-            <span>{t("whatsappAssistant.heroNote")}</span>
-          </p>
+          <div className="wa-hero__actions">
+            {isPatient ? (
+              <div className="lp-actions lp-actions--on-dark">
+                <a
+                  href="#wa-start"
+                  className="lp-button lp-button--primary"
+                  onClick={(event) => scrollToSection(event, "wa-start", promptHeadingRef)}
+                >
+                  {t("whatsappAssistant.heroCta")}
+                </a>
+                <a
+                  href="#wa-connected"
+                  className="lp-button lp-button--secondary"
+                  onClick={(event) => scrollToSection(event, "wa-connected", connectedHeadingRef)}
+                >
+                  {t("whatsappAssistant.connectedAccess.heroCta")}
+                </a>
+              </div>
+            ) : null}
+            <p className="wa-hero__note">
+              <ShieldIcon />
+              <span>{t("whatsappAssistant.heroNote")}</span>
+            </p>
+          </div>
         </div>
 
         <div className="wa-hero__art">
