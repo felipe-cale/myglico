@@ -13,3 +13,7 @@ Dockerfile
 start-myglico.bat
 frontend-react/node_modules
 frontend-react/Dockerfile
+.vercel
+deploy/analytics/app
+deploy/analytics/public
+deploy/analytics/node_modules

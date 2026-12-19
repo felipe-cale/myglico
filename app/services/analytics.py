@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, version
 import platform
+import os
 import subprocess
 
 import numpy as np
@@ -24,6 +25,8 @@ settings = get_settings()
 
 
 def _git_revision() -> str:
+    if revision := os.environ.get("VERCEL_GIT_COMMIT_SHA"):
+        return revision
     try:
         return (
             subprocess.check_output(["git", "rev-parse", "HEAD"], stderr=subprocess.DEVNULL)
@@ -228,6 +231,7 @@ def compute_analytics(
     start_date: date | None = None,
     end_date: date | None = None,
     trigger_type: str = "script",
+    outbox_ids: list[str] | None = None,
 ) -> AnalysisRun:
     timezone_query = select(Patient.id, Patient.timezone)
     if patient_id:
@@ -263,11 +267,28 @@ def compute_analytics(
     db.add(analysis_run)
     db.flush()
 
+    def complete_outbox() -> None:
+        query = select(AnalysisOutbox).where(
+            AnalysisOutbox.status.in_(["pending", "processing", "worker_claimed"])
+        )
+        if outbox_ids is not None:
+            query = query.where(AnalysisOutbox.id.in_(outbox_ids))
+        else:
+            query = query.where(AnalysisOutbox.status.in_(["pending", "processing"]))
+        if patient_id:
+            query = query.where(AnalysisOutbox.patient_id == patient_id)
+        if start_date and end_date:
+            query = query.where(AnalysisOutbox.start_date >= start_date, AnalysisOutbox.end_date <= end_date)
+        for item in db.scalars(query).all():
+            item.status = "completed"
+            item.processed_at = datetime.utcnow()
+
     frame = _prepare_glucose_frame(records, timezones)
     if frame.empty:
         analysis_run.status = "completed"
         analysis_run.finished_at = datetime.utcnow()
         analysis_run.output_fingerprint = _payload_fingerprint([])
+        complete_outbox()
         db.add(
             ProvenanceEvent(
                 activity_type="compute_daily_indicators",
@@ -306,14 +327,7 @@ def compute_analytics(
     db.flush()
     create_prompts_for_indicators(db, indicators)
 
-    outbox_query = select(AnalysisOutbox).where(AnalysisOutbox.status.in_(["pending", "processing"]))
-    if patient_id:
-        outbox_query = outbox_query.where(AnalysisOutbox.patient_id == patient_id)
-    if start_date and end_date:
-        outbox_query = outbox_query.where(AnalysisOutbox.start_date >= start_date, AnalysisOutbox.end_date <= end_date)
-    for outbox_item in db.scalars(outbox_query).all():
-        outbox_item.status = "completed"
-        outbox_item.processed_at = datetime.utcnow()
+    complete_outbox()
 
     output_fingerprint = _payload_fingerprint(rows)
     analysis_run.status = "completed"

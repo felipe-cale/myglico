@@ -346,12 +346,13 @@ operate normally. A manual entry records the affected day in
 `app/services/analysis_queue.py` (plain SQL, no ML dependency), flagging it
 for re-analysis rather than recomputing indicators inline.
 
-As future work, should the platform evolve to recompute analytics in
-production — for example, after manual entries or on a schedule — the
-analytics pipeline should run as a separate deployment (a scheduled worker
-or container executing `compute_analytics` against the same database) rather
-than being bundled back into the API function, which would exceed the
-platform's size limit.
+Production recomputation runs in a separate `myglico-analytics` Vercel project
+from this same repository and the `main` branch, rooted at `deploy/analytics`.
+It consumes `analysis_outbox`, runs both ML algorithms against each affected
+patient's history, and writes results and provenance to the same database.
+A public `/health` ping dispatches a private, bounded execution; a MySQL lock
+prevents concurrent batches and a persistent cooldown limits repeated starts.
+See [Analytics deployment and UptimeRobot setup](docs/analytics-worker.md).
 
 ### Configuration
 

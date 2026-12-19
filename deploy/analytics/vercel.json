@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "python build.py",
+  "installCommand": "python build.py && npm ci",
+  "outputDirectory": "public",
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 300
+    },
+    "api/health.mjs": {
+      "maxDuration": 300
+    }
+  },
+  "rewrites": [
+    { "source": "/health", "destination": "/api/health" },
+    { "source": "/live", "destination": "/api/index" },
+    { "source": "/api/run", "destination": "/api/index" }
+  ]
+}

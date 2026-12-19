@@ -5,6 +5,10 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.vercel/
+deploy/analytics/app/
+deploy/analytics/public/
+deploy/analytics/node_modules/
 data/*.db
 data/*.sqlite3
 data/raw/
