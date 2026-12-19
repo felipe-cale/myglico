@@ -1,4 +1,4 @@
-"""Private serverless entrypoint; never imports the frontend/API application."""
+"""Private serverless entrypoint with no frontend/API application imports."""
 
 import os
 import secrets

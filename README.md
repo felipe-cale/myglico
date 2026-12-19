@@ -350,7 +350,7 @@ Production recomputation runs in a separate `myglico-analytics` Vercel project
 from this same repository and the `main` branch, rooted at `deploy/analytics`.
 It consumes `analysis_outbox`, runs both ML algorithms against each affected
 patient's history, and writes results and provenance to the same database.
-A public `/health` ping dispatches a private, bounded execution; a MySQL lock
+A public `/health` ping dispatches a private, bounded execution. A MySQL lock
 prevents concurrent batches and a persistent cooldown limits repeated starts.
 See [Analytics deployment and UptimeRobot setup](docs/analytics-worker.md).
 
