@@ -10,3 +10,4 @@ shutil.copytree(
     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
 )
 (root / "public").mkdir(exist_ok=True)
+(root / "public" / "robots.txt").write_text("User-agent: *\nDisallow: /\n", encoding="utf-8")
