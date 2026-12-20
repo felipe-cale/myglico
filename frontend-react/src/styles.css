@@ -478,12 +478,6 @@ small {
   display: block;
 }
 
-.react-language-switcher__code {
-  font-size: var(--type-caption);
-  line-height: var(--type-caption-lh);
-  letter-spacing: 0.02em;
-}
-
 .react-language-switcher__menu {
   position: absolute;
   top: calc(100% + var(--space-2));
@@ -517,11 +511,6 @@ small {
 
 .react-language-switcher__item img {
   border-radius: 3px;
-}
-
-.react-language-switcher__item small {
-  margin-left: auto;
-  color: var(--react-muted);
 }
 
 .react-language-switcher__item:hover,

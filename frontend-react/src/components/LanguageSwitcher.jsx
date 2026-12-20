@@ -51,7 +51,7 @@ export default function LanguageSwitcher() {
         onClick={() => setOpen((value) => !value)}
       >
         <img src={flagUrl(current.flag)} alt="" width="20" height="20" />
-        <span className="react-language-switcher__code">{current.code.split("-")[0].toUpperCase()}</span>
+        <span>{current.label}</span>
       </button>
       {open ? (
         <div className="react-language-switcher__menu" role="menu">
@@ -66,7 +66,6 @@ export default function LanguageSwitcher() {
             >
               <img src={flagUrl(lang.flag)} alt="" width="20" height="20" />
               <span>{lang.label}</span>
-              <small>{lang.code.toUpperCase()}</small>
             </button>
           ))}
         </div>
