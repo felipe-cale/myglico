@@ -351,21 +351,16 @@ small {
   transition: transform 220ms ease, visibility 0s;
 }
 
-.react-drawer__header,
 .react-drawer__actions {
   display: grid;
   gap: var(--space-3);
 }
 
 .react-drawer__header {
-  grid-template-columns: 1fr auto;
+  display: flex;
+  justify-content: flex-end;
   align-items: center;
   margin-bottom: var(--space-4);
-}
-
-.react-drawer__header strong {
-  font-size: var(--type-subtitle);
-  line-height: var(--type-subtitle-lh);
 }
 
 .react-drawer__close {

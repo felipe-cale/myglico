@@ -287,6 +287,34 @@ test("menu hides Assistente Glico without orphan items when glicoEnabled is fals
   assert.deepEqual(extractNavLabels(doctorHtml, "react-nav"), ["Pacientes", "Questionamentos"]);
 });
 
+test("unauthenticated mobile drawer shows login and register without desktop duplication or visible Menu title", () => {
+  resetTestState({
+    session: {
+      authenticated: false
+    }
+  });
+
+  const html = renderWithRouter(React.createElement(mod.AppShell, null, React.createElement("div")), "/", "pt-BR");
+  assert.deepEqual(extractNavLabels(html, "react-nav"), []);
+  assert.deepEqual(extractNavLabels(html, "react-drawer__nav"), ["Entrar", "Criar conta"]);
+
+  const drawerNavMatch = html.match(/<nav class="react-drawer__nav"[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(drawerNavMatch);
+  assert.ok(drawerNavMatch[1].includes('href="/login"'));
+  assert.ok(drawerNavMatch[1].includes('href="/register"'));
+  assert.ok(drawerNavMatch[1].includes('class="react-drawer__link"'));
+
+  const drawerHeaderMatch = html.match(/<div class="react-drawer__header">([\s\S]*?)<\/div>/);
+  assert.ok(drawerHeaderMatch);
+  assert.ok(!drawerHeaderMatch[1].includes("<strong>"));
+  assert.ok(drawerHeaderMatch[1].includes('class="react-drawer__close"'));
+  assert.ok(html.includes('aria-label="Menu"'));
+
+  const loginHtml = renderWithRouter(React.createElement(mod.AppShell, null, React.createElement("div")), "/login", "en-US");
+  assert.deepEqual(extractNavLabels(loginHtml, "react-drawer__nav"), ["Sign In", "Create Account"]);
+  assert.ok(loginHtml.includes('class="react-drawer__link is-active" href="/login"') || loginHtml.includes('href="/login" aria-current="page"'));
+});
+
 test("WhatsApp page without active access renders hero access link, empty connected section, and start prompt", () => {
   resetTestState({
     session: {
