@@ -302,7 +302,9 @@ test("unauthenticated mobile drawer shows login and register without desktop dup
   assert.ok(drawerNavMatch);
   assert.ok(drawerNavMatch[1].includes('href="/login"'));
   assert.ok(drawerNavMatch[1].includes('href="/register"'));
-  assert.ok(drawerNavMatch[1].includes('class="react-drawer__link"'));
+  assert.ok(drawerNavMatch[1].includes('class="react-button react-button--compact react-button--block"'));
+  assert.ok(drawerNavMatch[1].includes('class="react-button react-button--ghost react-button--compact react-button--block"'));
+  assert.ok(!drawerNavMatch[1].includes("react-drawer__link"));
 
   const drawerHeaderMatch = html.match(/<div class="react-drawer__header">([\s\S]*?)<\/div>/);
   assert.ok(drawerHeaderMatch);
@@ -312,7 +314,7 @@ test("unauthenticated mobile drawer shows login and register without desktop dup
 
   const loginHtml = renderWithRouter(React.createElement(mod.AppShell, null, React.createElement("div")), "/login", "en-US");
   assert.deepEqual(extractNavLabels(loginHtml, "react-drawer__nav"), ["Sign In", "Create Account"]);
-  assert.ok(loginHtml.includes('class="react-drawer__link is-active" href="/login"') || loginHtml.includes('href="/login" aria-current="page"'));
+  assert.ok(loginHtml.includes('class="react-button react-button--compact react-button--block active" href="/login"') || loginHtml.includes('href="/login" aria-current="page"'));
 });
 
 test("WhatsApp page without active access renders hero access link, empty connected section, and start prompt", () => {

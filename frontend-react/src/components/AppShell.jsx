@@ -152,10 +152,10 @@ export default function AppShell({ children, initialUnread = EMPTY_SUMMARY }) {
             renderNavigation("react-drawer__link")
           ) : (
             <>
-              <NavLink to="/login" className={({ isActive }) => `react-drawer__link${isActive ? " is-active" : ""}`}>
+              <NavLink to="/login" className="react-button react-button--compact react-button--block">
                 {t("auth.login")}
               </NavLink>
-              <NavLink to="/register" className={({ isActive }) => `react-drawer__link${isActive ? " is-active" : ""}`}>
+              <NavLink to="/register" className="react-button react-button--ghost react-button--compact react-button--block">
                 {t("auth.register")}
               </NavLink>
             </>
