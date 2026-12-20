@@ -43,6 +43,10 @@ function PdfIcon() {
   );
 }
 
+const WHATSAPP_RETURN_PATH = "/assistant/whatsapp";
+const WHATSAPP_REGISTER_TO = `/register?next=${encodeURIComponent(WHATSAPP_RETURN_PATH)}`;
+const WHATSAPP_LOGIN_TO = `/login?next=${encodeURIComponent(WHATSAPP_RETURN_PATH)}`;
+
 function ShieldIcon() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -247,6 +251,52 @@ export default function LandingPage() {
           </div>
           <h2>{t("landing.report.title")}</h2>
           <p>{t("landing.report.body")}</p>
+        </div>
+      </section>
+
+      <section className="lp-feature lp-feature--whatsapp" aria-labelledby="lp-whatsapp-heading">
+        <div className="lp-feature__copy">
+          <h2 id="lp-whatsapp-heading">{t("landing.whatsapp.title")}</h2>
+          <p>{t("landing.whatsapp.body")}</p>
+          <ul className="lp-wa__highlights">
+            <li>
+              <span className="lp-wa__highlight-icon" aria-hidden="true">
+                <CameraIcon size={18} />
+              </span>
+              <span>{t("landing.whatsapp.highlights.capture")}</span>
+            </li>
+            <li>
+              <span className="lp-wa__highlight-icon" aria-hidden="true">
+                <PdfIcon />
+              </span>
+              <span>{t("landing.whatsapp.highlights.report")}</span>
+            </li>
+            <li>
+              <span className="lp-wa__highlight-icon" aria-hidden="true">
+                <ShieldIcon />
+              </span>
+              <span>{t("landing.whatsapp.highlights.patientOnly")}</span>
+            </li>
+          </ul>
+          <div className="lp-actions">
+            <Link to={WHATSAPP_REGISTER_TO} className="lp-button lp-button--primary">
+              {t("landing.whatsapp.ctaPrimary")}
+            </Link>
+            <Link to={WHATSAPP_LOGIN_TO} className="lp-button lp-button--secondary">
+              {t("landing.whatsapp.ctaSecondary")}
+            </Link>
+          </div>
+        </div>
+        <div className="lp-wa__art">
+          <img
+            className="lp-wa__image"
+            src={assetUrl("img/glico-muse-parceria.svg")}
+            alt={t("landing.whatsapp.imageAlt")}
+            width="1000"
+            height="667"
+            loading="lazy"
+            decoding="async"
+          />
         </div>
       </section>
 
