@@ -137,7 +137,6 @@ export default function AppShell({ children, initialUnread = EMPTY_SUMMARY }) {
         aria-label={t("appShell.menu")}
       >
         <div className="react-drawer__header">
-          <strong>{t("appShell.menu")}</strong>
           <button
             type="button"
             className="react-drawer__close"
@@ -149,7 +148,18 @@ export default function AppShell({ children, initialUnread = EMPTY_SUMMARY }) {
           </button>
         </div>
         <nav className="react-drawer__nav" aria-label={t("appShell.mobileNavLabel")}>
-          {renderNavigation("react-drawer__link")}
+          {authenticated ? (
+            renderNavigation("react-drawer__link")
+          ) : (
+            <>
+              <NavLink to="/login" className={({ isActive }) => `react-drawer__link${isActive ? " is-active" : ""}`}>
+                {t("auth.login")}
+              </NavLink>
+              <NavLink to="/register" className={({ isActive }) => `react-drawer__link${isActive ? " is-active" : ""}`}>
+                {t("auth.register")}
+              </NavLink>
+            </>
+          )}
         </nav>
         <div className="react-drawer__actions">
           <LanguageSwitcher />
