@@ -623,6 +623,18 @@
         "ES"
       ]
     },
+    "whatsapp": {
+      "title": "MyGlico en WhatsApp, con Muse",
+      "body": "El mismo cuidado de Glico, directo en tu chat de WhatsApp. Registra lecturas sin abrir la aplicación en cada medición y mantén tu rutina aún más simple.",
+      "imageAlt": "Ilustración de la mascota Glico estrechando la mano del asistente Muse, representando la alianza entre MyGlico y WhatsApp",
+      "highlights": {
+        "capture": "Foto del glucómetro o audio en el chat: Muse lee el valor y solo guarda después de tu sí.",
+        "report": "Informe en PDF por el chat: pide el resumen del período en el mismo WhatsApp antes de tu consulta.",
+        "patientOnly": "Exclusivo para tu cuenta de paciente: crea tu cuenta o inicia sesión para conectar Muse en pocos pasos."
+      },
+      "ctaPrimary": "Crear cuenta para usar en WhatsApp",
+      "ctaSecondary": "Ya tengo cuenta"
+    },
     "consent": {
       "title": "Tú decides quién te acompaña",
       "body": "Cada vínculo con un médico es una invitación tuya, y puedes revocarlo cuando quieras."

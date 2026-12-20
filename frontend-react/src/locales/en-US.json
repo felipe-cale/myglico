@@ -623,6 +623,18 @@
         "ES"
       ]
     },
+    "whatsapp": {
+      "title": "MyGlico on WhatsApp, with Muse",
+      "body": "The same care from Glico, right inside your WhatsApp chat. Log readings without opening the app each time and keep your daily routine even simpler.",
+      "imageAlt": "Illustration of mascot Glico shaking hands with assistant Muse, representing the partnership between MyGlico and WhatsApp",
+      "highlights": {
+        "capture": "Meter photo or voice note in the chat: Muse reads the value and only saves after your yes.",
+        "report": "PDF report in the chat: ask for your period summary right on WhatsApp before your appointment.",
+        "patientOnly": "Exclusive to your patient account: create an account or sign in to connect Muse in a few steps."
+      },
+      "ctaPrimary": "Create account to use on WhatsApp",
+      "ctaSecondary": "I already have an account"
+    },
     "consent": {
       "title": "You decide who follows you",
       "body": "Every link with a doctor is an invitation from you, and you can revoke it whenever you want."
