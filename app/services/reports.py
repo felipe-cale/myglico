@@ -6,7 +6,7 @@ from pathlib import Path
 from statistics import mean
 from urllib.parse import quote
 
-from sqlalchemy import desc, func, or_, select
+from sqlalchemy import desc, func, or_, select, union
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.patient_time import local_range_utc_bounds, patient_local_date, patient_local_datetime
@@ -246,33 +246,50 @@ def _patient_metric_summaries(db: Session, patient_ids: list[str]) -> dict[str, 
 
 
 def _page_anomaly_counts(db: Session, patient_ids: list[str]) -> dict[str, int]:
-    # Rank runs per patient, including newer patient-scoped runs with no output.
-    contains_patient = select(DailyIndicator.id).where(
-        DailyIndicator.analysis_run_id == AnalysisRun.id,
-        DailyIndicator.patient_id == Patient.id,
-    ).correlate(AnalysisRun, Patient).exists()
-    ranked_runs = (
-        select(
-            Patient.id.label("patient_id"), AnalysisRun.id.label("run_id"),
-            func.row_number().over(
-                partition_by=Patient.id,
-                order_by=(AnalysisRun.finished_at.desc(), AnalysisRun.created_at.desc()),
-            ).label("position"),
-        )
-        .select_from(Patient)
-        .join(AnalysisRun, or_(AnalysisRun.patient_id == Patient.id, contains_patient))
-        .where(Patient.id.in_(patient_ids), AnalysisRun.status == "completed")
-        .subquery()
+    if not patient_ids:
+        return {}
+    # Resolve each patient's latest completed run (including empty patient-scoped
+    # runs) with portable SQL instead of window functions or correlated JOIN ON.
+    direct_runs = select(
+        AnalysisRun.patient_id.label("patient_id"),
+        AnalysisRun.id.label("run_id"),
+        AnalysisRun.finished_at.label("finished_at"),
+        AnalysisRun.created_at.label("created_at"),
+    ).where(
+        AnalysisRun.status == "completed",
+        AnalysisRun.patient_id.in_(patient_ids),
     )
+    indicator_runs = (
+        select(
+            DailyIndicator.patient_id.label("patient_id"),
+            AnalysisRun.id.label("run_id"),
+            AnalysisRun.finished_at.label("finished_at"),
+            AnalysisRun.created_at.label("created_at"),
+        )
+        .join(AnalysisRun, AnalysisRun.id == DailyIndicator.analysis_run_id)
+        .where(
+            AnalysisRun.status == "completed",
+            DailyIndicator.patient_id.in_(patient_ids),
+        )
+    )
+    latest_runs: dict[str, tuple[tuple[datetime, datetime], str]] = {}
+    for pid, run_id, finished_at, created_at in db.execute(union(direct_runs, indicator_runs)).all():
+        if pid is None:
+            continue
+        sort_key = (finished_at or datetime.min, created_at or datetime.min)
+        current = latest_runs.get(pid)
+        if current is None or sort_key > current[0]:
+            latest_runs[pid] = (sort_key, run_id)
+    if not latest_runs:
+        return {}
+    pair_filters = or_(*(
+        (DailyIndicator.patient_id == pid) & (DailyIndicator.analysis_run_id == run_id)
+        for pid, (_, run_id) in latest_runs.items()
+    ))
     return dict(db.execute(
-        select(ranked_runs.c.patient_id, func.count(DailyIndicator.id))
-        .outerjoin(DailyIndicator, (
-            (DailyIndicator.analysis_run_id == ranked_runs.c.run_id)
-            & (DailyIndicator.patient_id == ranked_runs.c.patient_id)
-            & DailyIndicator.anomaly_flag.is_(True)
-        ))
-        .where(ranked_runs.c.position == 1)
-        .group_by(ranked_runs.c.patient_id)
+        select(DailyIndicator.patient_id, func.count(DailyIndicator.id))
+        .where(pair_filters, DailyIndicator.anomaly_flag.is_(True))
+        .group_by(DailyIndicator.patient_id)
     ).all())
 
 

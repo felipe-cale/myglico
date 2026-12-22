@@ -109,3 +109,31 @@ def test_anomaly_counts_keep_latest_patient_run_semantics(db):
     db.commit()
     rows = get_paginated_patients(db, patient_ids=ids)["patients"]
     assert [row["anomaly_days"] for row in rows] == [0, 1, 0]
+
+
+def test_anomaly_counts_avoid_window_functions_and_correlated_join_on(db):
+    ids = [seed_patient(db, i, average=130) for i in range(2)]
+    start = datetime(2026, 2, 1)
+    run = AnalysisRun(id="global-run", status="completed", finished_at=None, created_at=start)
+    db.add(run)
+    db.flush()
+    db.add(DailyIndicator(
+        analysis_run_id=run.id, patient_id=ids[0],
+        indicator_date=date(2026, 2, 1), anomaly_flag=True,
+    ))
+    db.commit()
+
+    statements = []
+
+    def record_sql(*args):
+        statements.append(args[2].upper())
+
+    event.listen(db.bind, "before_cursor_execute", record_sql)
+    try:
+        rows = get_paginated_patients(db, patient_ids=ids)["patients"]
+    finally:
+        event.remove(db.bind, "before_cursor_execute", record_sql)
+
+    assert [row["anomaly_days"] for row in rows] == [1, 0]
+    assert not any("ROW_NUMBER" in sql for sql in statements)
+    assert not any("JOIN" in sql and "EXISTS" in sql for sql in statements)
