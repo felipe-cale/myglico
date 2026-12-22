@@ -183,6 +183,7 @@ def _default_reminder_state() -> dict:
         "snoozed_until": None,
         "last_notified_at": None,
         "last_reading_seen_at": None,
+        "last_checked_at": None,
     }
 
 
@@ -214,6 +215,7 @@ def _read_reminder_state() -> dict:
         "snoozed_until": snoozed_until,
         "last_notified_at": data.get("last_notified_at") if isinstance(data.get("last_notified_at"), str) else None,
         "last_reading_seen_at": data.get("last_reading_seen_at") if isinstance(data.get("last_reading_seen_at"), str) else None,
+        "last_checked_at": data.get("last_checked_at") if isinstance(data.get("last_checked_at"), str) else None,
     }
 
 
@@ -271,19 +273,26 @@ def _remove_reminder_state() -> bool:
         ) from exc
 
 
-def _validate_iso8601_timestamp(value: str) -> str:
+def _parse_iso8601_utc(value: str) -> datetime.datetime | None:
     text = value.strip()
     if not text or ("T" not in text and "t" not in text and " " not in text):
+        return None
+    normalized = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        parsed = datetime.datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=datetime.timezone.utc)
+    return parsed.astimezone(datetime.timezone.utc)
+
+
+def _validate_iso8601_timestamp(value: str) -> str:
+    text = value.strip()
+    if _parse_iso8601_utc(text) is None:
         raise MyGlicoError(
             f"--last-reading-seen-at must be a valid ISO 8601 timestamp: {value}"
         )
-    normalized = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
-    try:
-        datetime.datetime.fromisoformat(normalized)
-    except ValueError as exc:
-        raise MyGlicoError(
-            f"--last-reading-seen-at must be a valid ISO 8601 timestamp: {value}"
-        ) from exc
     return text
 
 
@@ -293,28 +302,47 @@ def reminder_state_command(args) -> dict:
 
     state = _read_reminder_state()
     changed = False
-    if getattr(args, "preference", None):
-        state["preference"] = args.preference
+    explicit_pref = getattr(args, "preference", None)
+    if explicit_pref:
+        state["preference"] = explicit_pref
         changed = True
     if getattr(args, "snooze_days", None) is not None:
         if not 1 <= args.snooze_days <= 90:
             raise MyGlicoError("snooze days must be between 1 and 90")
-        until = datetime.now(timezone.utc) + timedelta(days=args.snooze_days)
-        state["snoozed_until"] = until.isoformat().replace("+00:00", "Z")
-        changed = True
+        if state["preference"] != "off":
+            until = datetime.now(timezone.utc) + timedelta(days=args.snooze_days)
+            state["snoozed_until"] = until.isoformat().replace("+00:00", "Z")
+            state["last_notified_at"] = None
+            if state["preference"] == "unset" and explicit_pref is None:
+                state["preference"] = "on"
+            changed = True
     if getattr(args, "clear_snooze", False):
         state["snoozed_until"] = None
+        changed = True
+    if getattr(args, "clear_notified", False):
+        state["last_notified_at"] = None
         changed = True
     if getattr(args, "notified_now", False):
         state["last_notified_at"] = (
             datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         )
         changed = True
-    if getattr(args, "last_reading_seen_at", None) is not None:
-        state["last_reading_seen_at"] = _validate_iso8601_timestamp(
-            args.last_reading_seen_at
+    if getattr(args, "checked_now", False):
+        state["last_checked_at"] = (
+            datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         )
         changed = True
+    if getattr(args, "last_reading_seen_at", None) is not None:
+        validated = _validate_iso8601_timestamp(args.last_reading_seen_at)
+        new_dt = _parse_iso8601_utc(validated)
+        existing_dt = (
+            _parse_iso8601_utc(state["last_reading_seen_at"])
+            if state.get("last_reading_seen_at")
+            else None
+        )
+        if existing_dt is None or (new_dt is not None and new_dt >= existing_dt):
+            state["last_reading_seen_at"] = validated
+            changed = True
     if state["preference"] == "off" and state["snoozed_until"] is not None:
         state["snoozed_until"] = None
         changed = True
@@ -1418,8 +1446,12 @@ def build_parser() -> argparse.ArgumentParser:
     reminder.add_argument("--snooze-days", type=int, default=None,
                           help="snooze reminders for this many days (1-90)")
     reminder.add_argument("--clear-snooze", action="store_true")
+    reminder.add_argument("--clear-notified", action="store_true",
+                          help="clear last_notified_at (for explicit re-enabling)")
     reminder.add_argument("--notified-now", action="store_true",
                           help="record that a reminder was just sent")
+    reminder.add_argument("--checked-now", action="store_true",
+                          help="record that a reminder check just ran")
     reminder.add_argument("--last-reading-seen-at", default=None,
                           help="ISO 8601 timestamp of the latest reading seen")
     return parser

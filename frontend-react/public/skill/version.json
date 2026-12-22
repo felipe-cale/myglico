@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "skill": "myglico",
-  "version": "720e889eb974",
+  "version": "1566313a81bc",
   "files": {
     "INSTALL.md": {
       "path": "/skill/INSTALL.md",
@@ -10,13 +10,13 @@
     },
     "SKILL.md": {
       "path": "/skill/SKILL.md",
-      "sha256": "4cbe19ed1c6b1526419e946ab268a084cc2c36887f054b87726ec3c672fdf6e9",
-      "bytes": 15714
+      "sha256": "a1ef35f4975f0a2cfc38e6b9f40e0d244930b633c1b51172ce655ba73f15fe6d",
+      "bytes": 22515
     },
     "scripts/myglico_mcp.py": {
       "path": "/skill/scripts/myglico_mcp.py",
-      "sha256": "cabe351b2aa8f4067a604a5e0216b54de71c41bf097110c0034b269246af3951",
-      "bytes": 59826
+      "sha256": "d54d66197719a8b4242c84ec2928afb3719b0e9af055b0f49ee685c7bd19328f",
+      "bytes": 61304
     }
   }
 }
