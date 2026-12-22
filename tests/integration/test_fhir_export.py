@@ -447,7 +447,7 @@ def test_fhir_ca07_ca08_ca09_ca13_timezone_dataset_exclusion_and_limits(world):
     assert resp_large.json()["detail"] == "fhir_export_too_large"
 
 
-def test_fhir_demo_accounts_blocked_and_audit_rollback_blocks_file(world):
+def test_fhir_demo_and_inactive_accounts_can_export(world):
     reset_rate_limit()
     patient = world.patient()
     doctor = world.doctor()
@@ -468,39 +468,83 @@ def test_fhir_demo_accounts_blocked_and_audit_rollback_blocks_file(world):
 
     headers = _csrf_headers(doctor.client)
     cpf = _make_cpf("529982247")
+    payload = {
+        "start_date": "2026-12-10",
+        "end_date": "2026-12-10",
+        "identifier_type": "cpf",
+        "identifier_value": cpf,
+        "confirmed": True,
+    }
+
     resp_demo_doc = doctor.client.post(
         f"/api/patients/{patient.id}/report.fhir.json",
         headers=headers,
-        json={
-            "start_date": "2026-12-10",
-            "end_date": "2026-12-10",
-            "identifier_type": "cpf",
-            "identifier_value": cpf,
-            "confirmed": True,
-        },
+        json=payload,
     )
-    assert resp_demo_doc.status_code == 403
-    assert resp_demo_doc.json()["detail"] == "fhir_demo_account_blocked"
+    assert resp_demo_doc.status_code == 200
+    assert "application/fhir+json" in resp_demo_doc.headers.get("content-type", "")
+    assert "attachment" in resp_demo_doc.headers.get("content-disposition", "")
+    assert resp_demo_doc.json()["resourceType"] == "Bundle"
 
-    # Unmark demo doctor, mark demo patient -> 403
+    # Mark doctor profile as demo (account active, doctor.is_demo=True) -> 200
     with SessionLocal() as db:
         db.get(UserAccount, db.get(Doctor, doctor.id).user_account_id).is_demo = False
+        db.get(Doctor, doctor.id).is_demo = True
+        db.commit()
+
+    resp_demo_doc_profile = doctor.client.post(
+        f"/api/patients/{patient.id}/report.fhir.json",
+        headers=headers,
+        json=payload,
+    )
+    assert resp_demo_doc_profile.status_code == 200
+    assert "application/fhir+json" in resp_demo_doc_profile.headers.get("content-type", "")
+    assert resp_demo_doc_profile.json()["resourceType"] == "Bundle"
+
+    # Unmark demo doctor, mark demo patient -> 200
+    with SessionLocal() as db:
+        db.get(Doctor, doctor.id).is_demo = False
         db.get(UserAccount, db.get(Patient, patient.id).user_account_id).is_demo = True
         db.commit()
 
     resp_demo_pat = doctor.client.post(
         f"/api/patients/{patient.id}/report.fhir.json",
         headers=headers,
-        json={
-            "start_date": "2026-12-10",
-            "end_date": "2026-12-10",
-            "identifier_type": "cpf",
-            "identifier_value": cpf,
-            "confirmed": True,
-        },
+        json=payload,
     )
-    assert resp_demo_pat.status_code == 403
-    assert resp_demo_pat.json()["detail"] == "fhir_demo_or_inactive_patient_blocked"
+    assert resp_demo_pat.status_code == 200
+    assert "application/fhir+json" in resp_demo_pat.headers.get("content-type", "")
+    assert "attachment" in resp_demo_pat.headers.get("content-disposition", "")
+    assert resp_demo_pat.json()["resourceType"] == "Bundle"
+
+    # Mark patient account inactive -> 200
+    with SessionLocal() as db:
+        pat_acc = db.get(UserAccount, db.get(Patient, patient.id).user_account_id)
+        pat_acc.is_demo = False
+        pat_acc.account_status = "inactive"
+        db.commit()
+
+    resp_inactive_pat = doctor.client.post(
+        f"/api/patients/{patient.id}/report.fhir.json",
+        headers=headers,
+        json=payload,
+    )
+    assert resp_inactive_pat.status_code == 200
+    assert "application/fhir+json" in resp_inactive_pat.headers.get("content-type", "")
+    assert resp_inactive_pat.json()["resourceType"] == "Bundle"
+
+    # Inactive doctor session is still rejected by global require_session (401)
+    with SessionLocal() as db:
+        doc_acc = db.get(UserAccount, db.get(Doctor, doctor.id).user_account_id)
+        doc_acc.account_status = "inactive"
+        db.commit()
+
+    resp_inactive_doc = doctor.client.post(
+        f"/api/patients/{patient.id}/report.fhir.json",
+        headers=headers,
+        json=payload,
+    )
+    assert resp_inactive_doc.status_code == 401
 
 
 def test_fhir_ca14_audit_commit_failure_rolls_back_and_blocks_file(world, monkeypatch):

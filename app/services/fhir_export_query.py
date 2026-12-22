@@ -89,12 +89,8 @@ def execute_patient_fhir_export(
     if patient is None or link is None:
         raise HTTPException(status_code=404, detail="Patient not found.")
 
-    if (
-        patient.user_account is None
-        or patient.user_account.is_demo
-        or patient.user_account.account_status != "active"
-    ):
-        raise HTTPException(status_code=403, detail="fhir_demo_or_inactive_patient_blocked")
+    if patient.user_account is None:
+        raise HTTPException(status_code=422, detail="fhir_inconsistent_patient")
 
     start_utc, end_utc = local_range_utc_bounds(start_date, end_date, patient.timezone)
     records = db.scalars(
