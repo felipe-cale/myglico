@@ -1,9 +1,16 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import CloseIcon from "./CloseIcon";
 import useBodyScrollLock from "../hooks/useBodyScrollLock";
 import useFocusTrap from "../hooks/useFocusTrap";
 import { exportFhirReport } from "../api";
+import {
+  computeFormattedCaret,
+  deleteAroundSeparator,
+  formatIdentifier,
+  normalizeIdentifierDigits,
+  validateIdentifier
+} from "../utils/fhirIdentifiers";
 
 function formatDisplayDate(isoDate, locale) {
   if (!isoDate) return "";
@@ -77,6 +84,7 @@ export default function FhirExportDialog({
   const confirmRef = useRef(null);
   const errorRef = useRef(null);
   const abortRef = useRef(null);
+  const pendingCaretRef = useRef(null);
 
   const [identifierType, setIdentifierType] = useState("cpf");
   const [cnsUse, setCnsUse] = useState("official");
@@ -86,15 +94,25 @@ export default function FhirExportDialog({
   const [error, setError] = useState("");
   const [errorField, setErrorField] = useState(null);
   const [errorSeq, setErrorSeq] = useState(0);
+  const [caretSyncTick, setCaretSyncTick] = useState(0);
 
   const resetFormState = () => {
     abortRef.current?.abort();
     abortRef.current = null;
+    pendingCaretRef.current = null;
     setIdentifierType("cpf");
     setCnsUse("official");
     setIdentifierValue("");
     setConfirmed(false);
     setBusy(false);
+    setError("");
+    setErrorField(null);
+  };
+
+  const handleIdentifierTypeChange = (nextType) => {
+    pendingCaretRef.current = null;
+    setIdentifierType(nextType);
+    setIdentifierValue("");
     setError("");
     setErrorField(null);
   };
@@ -112,6 +130,19 @@ export default function FhirExportDialog({
   useEffect(() => () => {
     abortRef.current?.abort();
   }, []);
+
+  useLayoutEffect(() => {
+    const nextCaret = pendingCaretRef.current;
+    if (nextCaret === null) return;
+    pendingCaretRef.current = null;
+    const input = inputRef.current;
+    if (!input || document.activeElement !== input) return;
+    try {
+      input.setSelectionRange(nextCaret, nextCaret);
+    } catch {
+      // Ignore selection errors on unsupported input states.
+    }
+  }, [identifierValue, caretSyncTick]);
 
   useEffect(() => {
     if (!open || busy || !error) return;
@@ -151,12 +182,22 @@ export default function FhirExportDialog({
     event.preventDefault();
     if (busy || !patientId || !startDate || !endDate) return;
 
-    const trimmed = identifierValue.trim();
-    if (!trimmed) {
+    const normalizedDigits = normalizeIdentifierDigits(identifierValue);
+    if (!normalizedDigits) {
       setError(
         identifierType === "cpf"
           ? t("fhirExport.errors.cpfRequired")
           : t("fhirExport.errors.cnsRequired")
+      );
+      setErrorField("identifier");
+      setErrorSeq((n) => n + 1);
+      return;
+    }
+    if (!validateIdentifier(identifierType, normalizedDigits)) {
+      setError(
+        identifierType === "cpf"
+          ? t("fhirExport.errors.invalidCpf")
+          : t("fhirExport.errors.invalidCns")
       );
       setErrorField("identifier");
       setErrorSeq((n) => n + 1);
@@ -180,7 +221,7 @@ export default function FhirExportDialog({
         startDate,
         endDate,
         identifierType,
-        identifierValue: trimmed,
+        identifierValue: normalizedDigits,
         cnsUse: identifierType === "cns" ? cnsUse : null,
         confirmed: true,
         signal: controller.signal
@@ -265,12 +306,7 @@ export default function FhirExportDialog({
                   name="fhir-identifier-type"
                   value="cpf"
                   checked={identifierType === "cpf"}
-                  onChange={() => {
-                    setIdentifierType("cpf");
-                    setIdentifierValue("");
-                    setError("");
-                    setErrorField(null);
-                  }}
+                  onChange={() => handleIdentifierTypeChange("cpf")}
                 />
                 <span>{t("fhirExport.dialog.typeCpf")}</span>
               </label>
@@ -280,12 +316,7 @@ export default function FhirExportDialog({
                   name="fhir-identifier-type"
                   value="cns"
                   checked={identifierType === "cns"}
-                  onChange={() => {
-                    setIdentifierType("cns");
-                    setIdentifierValue("");
-                    setError("");
-                    setErrorField(null);
-                  }}
+                  onChange={() => handleIdentifierTypeChange("cns")}
                 />
                 <span>{t("fhirExport.dialog.typeCns")}</span>
               </label>
@@ -335,10 +366,40 @@ export default function FhirExportDialog({
               autoCorrect="off"
               autoCapitalize="off"
               spellCheck={false}
-              maxLength={32}
               value={identifierValue}
+              onKeyDown={(event) => {
+                if (busy || event.ctrlKey || event.metaKey || event.altKey) return;
+                if (event.key !== "Backspace" && event.key !== "Delete") return;
+                const { selectionStart, selectionEnd, value } = event.currentTarget;
+                if (selectionStart !== selectionEnd || selectionStart === null) return;
+                const direction = event.key === "Backspace" ? "backward" : "forward";
+                const next = deleteAroundSeparator(identifierType, value, selectionStart, direction);
+                if (!next) return;
+                event.preventDefault();
+                pendingCaretRef.current = next.caret;
+                if (next.value === identifierValue) {
+                  setCaretSyncTick((n) => n + 1);
+                } else {
+                  setIdentifierValue(next.value);
+                }
+                if (error) {
+                  setError("");
+                  setErrorField(null);
+                }
+              }}
               onChange={(event) => {
-                setIdentifierValue(event.target.value);
+                const rawValue = event.target.value;
+                const formatted = formatIdentifier(identifierType, rawValue);
+                pendingCaretRef.current = computeFormattedCaret(
+                  rawValue,
+                  formatted,
+                  event.target.selectionStart
+                );
+                if (formatted === identifierValue) {
+                  setCaretSyncTick((n) => n + 1);
+                } else {
+                  setIdentifierValue(formatted);
+                }
                 if (error) {
                   setError("");
                   setErrorField(null);

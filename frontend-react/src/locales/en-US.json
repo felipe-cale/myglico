@@ -1458,7 +1458,7 @@
       "cpfInputLabel": "Patient CPF",
       "cnsInputLabel": "Patient CNS",
       "cpfPlaceholder": "000.000.000-00",
-      "cnsPlaceholder": "15-digit CNS",
+      "cnsPlaceholder": "000 0000 0000 0000",
       "cpfHint": "Enter the 11 digits of the CPF.",
       "cnsHint": "Enter the 15 digits of the CNS.",
       "notice": "This identifier will be used only to generate this file and will not be saved in MyGlico. Confirm that it belongs to the patient. The file contains health data; use it only for an authorized purpose.",
