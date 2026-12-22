@@ -72,6 +72,7 @@ test.describe("Group 14 - FHIR clinical export", () => {
 
     // Escape clears input
     await input.fill("11111111111");
+    await expect(input).toHaveValue("111.111.111-11");
     await dialog.press("Escape");
     await expect(dialog).toHaveCount(0);
 
@@ -80,9 +81,16 @@ test.describe("Group 14 - FHIR clinical export", () => {
     await expect(dialog).toBeVisible();
     await expect(input).toHaveValue("");
 
+    // Excess digits and punctuation are truncated/masked to 11 CPF digits
+    await input.fill("529.982.247-25999");
+    await expect(input).toHaveValue("529.982.247-25");
+
     // Submit with valid CPF but WITHOUT confirmation -> alert visible in viewport, focus + aria-invalid on checkbox
     const validCpf = makeCpf("529982247");
-    await input.fill(validCpf);
+    const maskedValidCpf = `${validCpf.slice(0, 3)}.${validCpf.slice(3, 6)}.${validCpf.slice(6, 9)}-${validCpf.slice(9)}`;
+    await input.fill("");
+    await input.pressSequentially(validCpf);
+    await expect(input).toHaveValue(maskedValidCpf);
     await submitBtn.click();
 
     const alert = dialog.getByRole("alert");
@@ -92,21 +100,94 @@ test.describe("Group 14 - FHIR clinical export", () => {
     await expect(checkbox).toHaveAttribute("aria-invalid", "true");
     await expect(checkbox).toBeFocused();
 
-    // Invalid CPF -> sanitized error, focus + aria-invalid on textbox
+    // Invalid CPF -> blocked client-side with sanitized error, focus + aria-invalid on textbox
+    let csrfCalls = 0;
+    let reportCalls = 0;
+    let lastReportPayload = null;
+    await docUi.page.route("**/api/patients/fhir-export/csrf", (route) => {
+      csrfCalls += 1;
+      return route.continue();
+    });
+    await docUi.page.route("**/api/patients/*/report.fhir.json", (route) => {
+      reportCalls += 1;
+      lastReportPayload = route.request().postDataJSON();
+      return route.continue();
+    });
+
     await input.fill("98765432101");
+    await expect(input).toHaveValue("987.654.321-01");
     await checkbox.check();
     await submitBtn.click();
     await expectInViewport(alert, 844);
     await expect(alert).not.toContainText("98765432101");
+    await expect(alert).not.toContainText("987.654.321-01");
     await expect(input).toHaveAttribute("aria-invalid", "true");
     await expect(input).toBeFocused();
+    expect(csrfCalls).toBe(0);
+    expect(reportCalls).toBe(0);
 
-    // Valid CPF -> downloads myglico-fhir-*.json
+    // Caret stability around CPF separators and non-digit insertion in the middle
+    await input.fill("52998224725");
+    await expect(input).toHaveValue("529.982.247-25");
+    await input.evaluate((el) => el.setSelectionRange(4, 4));
+    await input.press("Backspace");
+    await expect(input).toHaveValue("529.822.472-5");
+    expect(await input.evaluate((el) => el.selectionStart)).toBe(2);
+
+    await input.evaluate((el) => el.setSelectionRange(3, 3));
+    await input.press("Delete");
+    await expect(input).toHaveValue("529.224.725");
+    expect(await input.evaluate((el) => el.selectionStart)).toBe(3);
+
+    await input.press("a");
+    await expect(input).toHaveValue("529.224.725");
+    expect(await input.evaluate((el) => el.selectionStart)).toBe(3);
+
+    // Switching to CNS clears value, pending caret, and identifier error; invalid CNS is blocked client-side
+    await dialog.getByRole("radio", { name: tx("fhirExport.dialog.typeCns") }).click({ force: true });
+    await expect(input).toHaveValue("");
+    await expect(alert).toHaveCount(0);
+
+    await input.fill("700000000000006999");
+    await expect(input).toHaveValue("700 0000 0000 0006");
+    await submitBtn.click();
+    await expectInViewport(alert, 844);
+    await expect(alert).not.toContainText("700000000000006999");
+    await expect(alert).not.toContainText("700000000000006");
+    await expect(alert).not.toContainText("700 0000 0000 0006");
+    await expect(input).toHaveAttribute("aria-invalid", "true");
+    await expect(input).toBeFocused();
+    expect(csrfCalls).toBe(0);
+    expect(reportCalls).toBe(0);
+
+    // Caret stability around CNS space separator and non-digit insertion in the middle
+    await input.evaluate((el) => el.setSelectionRange(4, 4));
+    await input.press("Backspace");
+    await expect(input).toHaveValue("700 0000 0000 006");
+    expect(await input.evaluate((el) => el.selectionStart)).toBe(2);
+
+    await input.evaluate((el) => el.setSelectionRange(3, 3));
+    await input.press("Delete");
+    await expect(input).toHaveValue("700 0000 0000 06");
+    expect(await input.evaluate((el) => el.selectionStart)).toBe(3);
+
+    await input.press("x");
+    await expect(input).toHaveValue("700 0000 0000 06");
+    expect(await input.evaluate((el) => el.selectionStart)).toBe(3);
+
+    // Switch back to CPF -> valid CPF downloads myglico-fhir-*.json with normalized digits
+    await dialog.getByRole("radio", { name: tx("fhirExport.dialog.typeCpf") }).click({ force: true });
+    await expect(input).toHaveValue("");
     await input.fill(validCpf);
+    await expect(input).toHaveValue(maskedValidCpf);
     await checkbox.check();
     const downloadPromise = docUi.page.waitForEvent("download");
     await submitBtn.click();
     const download = await downloadPromise;
+    expect(reportCalls).toBe(1);
+    expect(lastReportPayload).not.toBeNull();
+    expect(lastReportPayload.identifier_value).toMatch(/^\d+$/);
+    expect(lastReportPayload.identifier_value).toBe(validCpf);
     expect(download.suggestedFilename()).toMatch(/^myglico-fhir-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}\.json$/);
 
     const stream = await download.createReadStream();
@@ -153,7 +234,10 @@ test.describe("Group 14 - FHIR clinical export", () => {
     await dialog.getByRole("radio", { name: tx("fhirExport.dialog.cnsTemp") }).click({ force: true });
 
     const validCns = makeCnsCadsus("70000000000002");
-    await dialog.getByRole("textbox").fill(validCns);
+    const groupedCns = `${validCns.slice(0, 3)} ${validCns.slice(3, 7)} ${validCns.slice(7, 11)} ${validCns.slice(11)}`;
+    const cnsInput = dialog.getByRole("textbox");
+    await cnsInput.fill(validCns);
+    await expect(cnsInput).toHaveValue(groupedCns);
     await dialog.getByRole("checkbox").check();
 
     const downloadPromise = docUi.page.waitForEvent("download");

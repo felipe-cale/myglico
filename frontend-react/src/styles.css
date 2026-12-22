@@ -5391,6 +5391,14 @@ small {
   color: var(--react-muted);
 }
 
+.react-dialog--fhir-export .react-field input {
+  font-variant-numeric: tabular-nums;
+}
+
+.react-dialog--fhir-export .react-field input[aria-invalid="true"] {
+  border-color: var(--react-danger, #c43d54);
+}
+
 .react-fhir-notice {
   padding: var(--space-3) var(--space-4);
   border-radius: 14px;
