@@ -1435,5 +1435,57 @@
       "emptyDescription": "Once you connect Muse on WhatsApp, your active access will appear here so you can check or disconnect it anytime.",
       "emptyCta": "Connect on WhatsApp"
     }
+  },
+  "fhirExport": {
+    "action": {
+      "button": "Export clinical data (FHIR/JSON)",
+      "selectRangeHint": "Select a continuous date range to export in FHIR/JSON."
+    },
+    "success": "FHIR/JSON file generated and download started.",
+    "dialog": {
+      "title": "Export clinical data (FHIR/JSON)",
+      "subtitle": "Generate a FHIR R4 file for the selected period.",
+      "patientLabel": "Patient",
+      "patientFallback": "Linked patient",
+      "periodLabel": "Period",
+      "periodValue": "{{start}} to {{end}}",
+      "identifierTypeLabel": "Complementary national identifier",
+      "typeCpf": "CPF",
+      "typeCns": "CNS (National Health Card)",
+      "cnsUseLabel": "CNS type",
+      "cnsOfficial": "Official (definitive)",
+      "cnsTemp": "Provisional (temporary)",
+      "cpfInputLabel": "Patient CPF",
+      "cnsInputLabel": "Patient CNS",
+      "cpfPlaceholder": "000.000.000-00",
+      "cnsPlaceholder": "15-digit CNS",
+      "cpfHint": "Enter the 11 digits of the CPF.",
+      "cnsHint": "Enter the 15 digits of the CNS.",
+      "notice": "This identifier will be used only to generate this file and will not be saved in MyGlico. Confirm that it belongs to the patient. The file contains health data; use it only for an authorized purpose.",
+      "confirmLabel": "I confirm the details and am authorized to perform this export.",
+      "cancel": "Cancel",
+      "submit": "Export JSON",
+      "exporting": "Generating file..."
+    },
+    "errors": {
+      "cpfRequired": "Enter the patient's CPF.",
+      "cnsRequired": "Enter the patient's CNS.",
+      "invalidCpf": "Invalid CPF. Check the 11 digits entered.",
+      "invalidCns": "Invalid CNS. Check the 15 digits entered.",
+      "invalidCnsUse": "Select whether the CNS is official or provisional.",
+      "confirmationRequired": "Confirm the authorization checkbox before exporting.",
+      "noEligibleReadings": "There are no eligible clinical readings in this period.",
+      "tooLarge": "The period or reading volume exceeds the export limit (366 days or 3 MiB). Reduce the date range.",
+      "invalidPeriod": "Invalid period. Check the start and end dates.",
+      "inconsistentData": "Some clinical records in this period have an inconsistent origin or context and could not be exported.",
+      "demoBlocked": "Demo or inactive accounts cannot perform clinical FHIR exports.",
+      "unauthorized": "Your session has expired. Sign in again to export.",
+      "forbidden": "You do not have permission to perform this export.",
+      "notFound": "Patient not found or doctor link is not active.",
+      "rateLimited": "Too many export requests. Wait a moment and try again.",
+      "timeout": "File generation took longer than expected. Try again with a shorter period.",
+      "genericValidation": "Could not validate the export details provided.",
+      "generic": "Could not generate the FHIR/JSON file. Please try again."
+    }
   }
 }

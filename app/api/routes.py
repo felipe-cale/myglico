@@ -42,6 +42,10 @@ from app.services.investigations import (
     append_message, close_investigation, defer_prompt, defer_prompt_batch, investigation_detail,
     investigation_list, open_investigation, notification_unread_summary,
 )
+from app.services.fhir_export import FhirExportInconsistencyError
+from app.services.fhir_export_query import execute_patient_fhir_export
+from app.services.fhir_identifiers import IdentifierValidationError
+from app.services.glico import csrf_token, require_csrf
 from app.services.manual_entry import (
     create_manual_glucose_record,
     ensure_patient_can_register_glucose,
@@ -1160,6 +1164,75 @@ def api_patient_report_pdf(
         content=pdf,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+class FhirReportExportPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    start_date: date
+    end_date: date
+    identifier_type: Literal["cpf", "cns"]
+    identifier_value: SecretStr = Field(min_length=1, max_length=64)
+    cns_use: Literal["official", "temp"] | None = None
+    confirmed: bool
+
+
+@router.get("/api/patients/fhir-export/csrf")
+def api_patient_fhir_export_csrf(
+    principal: SessionPrincipal = Depends(require_session),
+) -> dict[str, str]:
+    if principal.doctor is None:
+        raise HTTPException(status_code=403, detail="fhir_doctor_role_required")
+    return {"token": csrf_token(principal.session.id)}
+
+
+@router.post("/api/patients/{patient_id}/report.fhir.json")
+def api_patient_report_fhir(
+    patient_id: str,
+    payload: FhirReportExportPayload,
+    request: Request,
+    principal: SessionPrincipal = Depends(require_session),
+    db: Session = Depends(get_db),
+) -> Response:
+    require_csrf(request, principal)
+    if principal.doctor is None:
+        raise HTTPException(status_code=403, detail="fhir_doctor_role_required")
+    if (
+        principal.doctor.is_demo
+        or principal.account.is_demo
+        or principal.account.account_status != "active"
+    ):
+        raise HTTPException(status_code=403, detail="fhir_demo_account_blocked")
+
+    _enforce_rate_limit(request, "fhir_export", principal.account.id)
+
+    if payload.confirmed is not True:
+        raise HTTPException(status_code=422, detail="fhir_confirmation_required")
+
+    try:
+        result = execute_patient_fhir_export(
+            db,
+            patient_id=patient_id,
+            doctor_id=principal.doctor.id,
+            actor_user_id=principal.account.id,
+            start_date=payload.start_date,
+            end_date=payload.end_date,
+            identifier_type=payload.identifier_type,
+            identifier_value=payload.identifier_value.get_secret_value(),
+            cns_use=payload.cns_use,
+        )
+    except (IdentifierValidationError, FhirExportInconsistencyError) as exc:
+        raise HTTPException(status_code=422, detail=exc.code) from None
+
+    return Response(
+        content=result.payload_bytes,
+        media_type="application/fhir+json",
+        headers={
+            "Content-Disposition": f'attachment; filename="{result.filename}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

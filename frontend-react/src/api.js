@@ -75,6 +75,7 @@ export function login(email, password) {
 export function logout() {
   resetGlicoCsrf();
   resetIntegrationCsrf();
+  resetFhirExportCsrf();
   return requestJson("/api/auth/logout", { method: "POST" });
 }
 export function fetchSession() {
@@ -196,6 +197,126 @@ export function patientReportPdfUrl(patientId, { startDate, endDate, lang }) {
   const params = new URLSearchParams({ start_date: startDate, end_date: endDate });
   if (lang) params.set("lang", lang);
   return `/api/patients/${encodeURIComponent(patientId)}/report.pdf?${params.toString()}`;
+}
+
+let fhirExportCsrf = null;
+
+export function resetFhirExportCsrf() {
+  fhirExportCsrf = null;
+}
+
+async function fhirExportCsrfToken(signal) {
+  if (!fhirExportCsrf) {
+    fhirExportCsrf = (await requestJson("/api/patients/fhir-export/csrf", { background: true, signal })).token;
+  }
+  return fhirExportCsrf;
+}
+
+function parseAttachmentFilename(disposition, fallback) {
+  if (!disposition) return fallback;
+  const match = /filename="?([A-Za-z0-9._-]+)"?/i.exec(disposition);
+  return match?.[1] || fallback;
+}
+
+export async function exportFhirReport(
+  patientId,
+  { startDate, endDate, identifierType, identifierValue, cnsUse = null, confirmed, signal: externalSignal }
+) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+
+  const send = async () => {
+    const token = await fhirExportCsrfToken(controller.signal);
+    const body = {
+      start_date: startDate,
+      end_date: endDate,
+      identifier_type: identifierType,
+      identifier_value: identifierValue,
+      confirmed: Boolean(confirmed),
+      ...(identifierType === "cns" ? { cns_use: cnsUse } : {})
+    };
+    return fetch(`/api/patients/${encodeURIComponent(patientId)}/report.fhir.json`, {
+      method: "POST",
+      credentials: "same-origin",
+      signal: controller.signal,
+      headers: {
+        Accept: "application/fhir+json, application/json",
+        "Content-Type": "application/json",
+        "X-MyGlico-CSRF": token
+      },
+      body: JSON.stringify(body)
+    });
+  };
+
+  try {
+    let response = await send();
+    if (response.status === 403) {
+      const cloned = await response.clone().json().catch(() => null);
+      if (cloned?.detail === "csrf_failed") {
+        fhirExportCsrf = null;
+        response = await send();
+      }
+    }
+    if (!response.ok) {
+      const error = new Error(`FHIR export failed: ${response.status}`);
+      error.status = response.status;
+      const body = await response.json().catch(() => null);
+      if (typeof body?.detail === "string") error.detail = body.detail;
+      const retryAfter = Number(response.headers.get("Retry-After"));
+      if (Number.isFinite(retryAfter) && retryAfter > 0) error.retryAfter = retryAfter;
+      throw error;
+    }
+
+    const contentType = (response.headers.get("Content-Type") || "").toLowerCase();
+    if (!contentType.includes("fhir+json") && !contentType.includes("application/json")) {
+      const error = new Error("Unexpected FHIR response content type");
+      error.status = 502;
+      throw error;
+    }
+
+    const blob = await response.blob();
+    if (controller.signal.aborted) {
+      const stopped = new Error("FHIR export cancelled");
+      stopped.code = timedOut ? "timeout" : "aborted";
+      throw stopped;
+    }
+
+    const fallbackName = `myglico-fhir-${startDate}-${endDate}.json`;
+    const filename = parseAttachmentFilename(response.headers.get("Content-Disposition"), fallbackName);
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = filename;
+      link.rel = "noopener";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+    return { filename };
+  } catch (error) {
+    if (controller.signal.aborted && error?.code !== "timeout" && error?.code !== "aborted") {
+      const stopped = new Error(`Request ${timedOut ? "timed out" : "cancelled"}`);
+      stopped.code = timedOut ? "timeout" : "aborted";
+      stopped.cause = error;
+      throw stopped;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+  }
 }
 
 // === GLICO ASSISTANT ===

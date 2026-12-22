@@ -22,6 +22,7 @@ import StateBlock from "../components/StateBlock";
 import AtypicalDaysPopup from "../components/AtypicalDaysPopup";
 import Pagination from "../components/Pagination";
 import ConfirmDialog from "../components/ConfirmDialog";
+import FhirExportDialog from "../components/FhirExportDialog";
 import ManualGlucoseEntryForm from "../components/ManualGlucoseEntryForm";
 import { ArrowLeftIcon, CalendarIcon, ChartLineIcon, ChevronDownIcon } from "../components/Icons";
 import { useAuth } from "../contexts/AuthContext";
@@ -404,6 +405,9 @@ export default function PatientDetailPage() {
   const [periodFormOverride, setPeriodFormOverride] = useState(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [entrySaved, setEntrySaved] = useState(false);
+  const [fhirExportOpen, setFhirExportOpen] = useState(false);
+  const [fhirExported, setFhirExported] = useState(false);
+  const fhirRangeHintId = useId();
   // The period sync below rewrites the URL (replace) and drops the hash, so the "#new-reading" intent is kept here.
   const pendingNewReadingRef = useRef(location.hash === "#new-reading");
   const [reloadToken, setReloadToken] = useState(0);
@@ -1007,6 +1011,7 @@ export default function PatientDetailPage() {
       filters.end_date === filters.available_end_date
   );
   const canShowFullHistory = Boolean(filters.available_start_date && filters.available_end_date && (!isFullHistory || requestedDates.length > 0));
+  const canExportFhir = Boolean(isDoctorView && !isOwnPatientView && !isDayMode && filters.start_date && filters.end_date);
   const reportUrl = patientReportPdfUrl(patient.id, {
     startDate: filters.start_date,
     endDate: filters.end_date,
@@ -1181,10 +1186,32 @@ export default function PatientDetailPage() {
             >
               {t("patientDetail.hero.downloadReport")}
             </a>
+            {isDoctorView && !isOwnPatientView ? (
+              <>
+                <button
+                  type="button"
+                  className="react-button react-button--ghost"
+                  onClick={() => {
+                    setFhirExported(false);
+                    setFhirExportOpen(true);
+                  }}
+                  disabled={!canExportFhir}
+                  aria-describedby={isDayMode ? fhirRangeHintId : undefined}
+                  title={isDayMode ? t("fhirExport.action.selectRangeHint") : undefined}
+                >
+                  {t("fhirExport.action.button")}
+                </button>
+                {isDayMode ? (
+                  <span id={fhirRangeHintId} className="react-visually-hidden">
+                    {t("fhirExport.action.selectRangeHint")}
+                  </span>
+                ) : null}
+              </>
+            ) : null}
           </div>
         </div>
         <p className="react-form-message is-success react-detail-header__saved" role="status">
-          {entrySaved ? t("manualEntry.success") : ""}
+          {entrySaved ? t("manualEntry.success") : fhirExported ? t("fhirExport.success") : ""}
         </p>
       </header>
 
@@ -1753,6 +1780,18 @@ export default function PatientDetailPage() {
           onCreated={handleManualRecordCreated}
           open={manualOpen}
           onClose={() => setManualOpen(false)}
+        />
+      ) : null}
+
+      {isDoctorView && !isOwnPatientView ? (
+        <FhirExportDialog
+          open={fhirExportOpen}
+          patientId={patient.id}
+          patientName={patient.display_name}
+          startDate={filters.start_date}
+          endDate={filters.end_date}
+          onClose={() => setFhirExportOpen(false)}
+          onSuccess={() => setFhirExported(true)}
         />
       ) : null}
 

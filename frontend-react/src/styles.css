@@ -5277,3 +5277,195 @@ small {
     width: 100%;
   }
 }
+
+/* FHIR export dialog */
+.react-dialog--fhir-export {
+  max-width: 34rem;
+}
+
+.react-fhir-form-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.react-fhir-form-shell > .react-dialog__actions {
+  flex: 0 0 auto;
+  padding: var(--space-3) var(--dialog-pad) var(--dialog-pad);
+  border-top: 1px solid var(--react-border);
+  background: var(--react-surface-solid);
+}
+
+.react-fhir-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.react-fhir-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: 14px;
+  border: 1px solid var(--react-border);
+  background: var(--tint-blue-8, rgba(22, 124, 217, 0.06));
+}
+
+.react-fhir-summary__item {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.react-fhir-summary__item span {
+  font-size: var(--type-meta);
+  color: var(--react-muted);
+}
+
+.react-fhir-summary__item strong {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--react-ink);
+  word-break: break-word;
+}
+
+.react-fhir-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.react-fhir-fieldset legend {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--react-ink);
+  margin-bottom: var(--space-1);
+}
+
+.react-fhir-segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.react-fhir-segment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border-radius: 12px;
+  border: 1px solid var(--react-border);
+  background: var(--react-surface, #ffffff);
+  color: var(--react-ink);
+  font-weight: 600;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.react-fhir-segment input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.react-fhir-segment:focus-within {
+  outline: 2px solid var(--react-blue);
+  outline-offset: 2px;
+}
+
+.react-fhir-segment.is-selected {
+  border-color: var(--react-blue);
+  background: rgba(22, 124, 217, 0.1);
+  color: var(--react-blue-deep, #0e5ca3);
+}
+
+.react-field__hint {
+  font-size: var(--type-meta);
+  color: var(--react-muted);
+}
+
+.react-fhir-notice {
+  padding: var(--space-3) var(--space-4);
+  border-radius: 14px;
+  border: 1px solid var(--react-border);
+  background: rgba(244, 169, 61, 0.08);
+}
+
+.react-fhir-notice p {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--react-ink);
+}
+
+.react-fhir-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--react-ink);
+  cursor: pointer;
+}
+
+.react-fhir-checkbox input {
+  margin-top: 0.2rem;
+  width: 1.125rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+  accent-color: var(--react-blue);
+}
+
+.react-fhir-checkbox input[aria-invalid="true"] {
+  outline: 2px solid var(--react-danger, #c43d54);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (max-width: 640px) {
+  .react-dialog--fhir-export .react-dialog__header {
+    padding: var(--space-3) var(--dialog-pad) var(--space-2);
+  }
+
+  .react-dialog--fhir-export .react-dialog__body {
+    padding: var(--space-3) var(--dialog-pad);
+    gap: var(--space-2);
+  }
+
+  .react-dialog--fhir-export .react-fhir-form-shell > .react-dialog__actions {
+    padding: var(--space-2) var(--dialog-pad) var(--space-3);
+  }
+
+  .react-fhir-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .react-fhir-segmented {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .react-fhir-segment {
+    padding: 0.35rem 0.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  .react-fhir-notice {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .react-fhir-notice p {
+    font-size: 0.8125rem;
+    line-height: 1.35;
+  }
+}
