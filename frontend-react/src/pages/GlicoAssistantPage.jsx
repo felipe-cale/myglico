@@ -6,6 +6,7 @@ import GlicoMediaCapture from "../components/GlicoMediaCapture";
 import GlicoNotes from "../components/GlicoNotes";
 import GlicoPatientPicker from "../components/GlicoPatientPicker";
 import GlicoProposalCard from "../components/GlicoProposalCard";
+import FhirExportDialog from "../components/FhirExportDialog";
 import { CloseIcon, MicIcon, SendIcon } from "../components/GlicoIcons";
 import useDocumentTitle from "../hooks/useDocumentTitle";
 import "../glico.css";
@@ -99,6 +100,8 @@ export default function GlicoAssistantPage() {
   const [conversation, setConversation] = useState(null);
   const [patients, setPatients] = useState([]);
   const [selectedPatient, setSelectedPatient] = useState("");
+  const [fhirTarget, setFhirTarget] = useState(null);
+  const [fhirNotice, setFhirNotice] = useState("");
   const [periodStart, setPeriodStart] = useState("");
   const [periodEnd, setPeriodEnd] = useState("");
   const [messages, setMessages] = useState([]);
@@ -146,6 +149,8 @@ export default function GlicoAssistantPage() {
     setConversation(null);
     setPatients([]);
     setSelectedPatient("");
+    setFhirTarget(null);
+    setFhirNotice("");
     setPeriodStart("");
     setPeriodEnd("");
     setMessages([]);
@@ -200,6 +205,8 @@ export default function GlicoAssistantPage() {
     setMessages([]);
     setReceipt(null);
     setSelectedPatient("");
+    setFhirTarget(null);
+    setFhirNotice("");
     setPeriodStart("");
     setPeriodEnd("");
     setCollab(null);
@@ -219,6 +226,8 @@ export default function GlicoAssistantPage() {
         setMessages([]);
         setReceipt(null);
         setSelectedPatient("");
+    setFhirTarget(null);
+    setFhirNotice("");
         setPeriodStart("");
         setPeriodEnd("");
         if (created.role === "doctor") {
@@ -308,6 +317,8 @@ export default function GlicoAssistantPage() {
   const choosePatient = async (event) => {
     const patientId = event.target.value;
     setSelectedPatient(patientId);
+    setFhirTarget(null);
+    setFhirNotice("");
     setMessages([]);
     setReceipt(null);
     clearFeedback();
@@ -319,6 +330,8 @@ export default function GlicoAssistantPage() {
     } catch (reason) {
       if (activeConversationId.current !== conversation?.id) return;
       setSelectedPatient("");
+    setFhirTarget(null);
+    setFhirNotice("");
       fail(reason);
       if (reason?.status === 409) refreshConversation(conversation.id).catch(() => {});
     } finally {
@@ -508,7 +521,11 @@ export default function GlicoAssistantPage() {
         title: t("glicoAssistant.query.pdfTitle"),
         message: t("glicoAssistant.query.pdfGenerated"),
         url,
-        downloadText: t("glicoAssistant.query.pdfDownload")
+        downloadText: t("glicoAssistant.query.pdfDownload"),
+        patientId: conversation.context.patient_id,
+        patientName: selectedPatientName,
+        startDate: start,
+        endDate: end
       });
       return;
     }
@@ -786,13 +803,19 @@ export default function GlicoAssistantPage() {
       setConversation(next);
       setPeriodStart("");
       setPeriodEnd("");
-      const url = patientReportPdfUrl(next.context.patient_id, { startDate: isoDate(start), endDate: isoDate(end), lang: i18n.language });
+      const startDate = isoDate(start);
+      const endDate = isoDate(end);
+      const url = patientReportPdfUrl(next.context.patient_id, { startDate, endDate, lang: i18n.language });
       addAssistant({
         type: "pdf",
         title: t("glicoAssistant.query.pdfTitle"),
         message: t("glicoAssistant.query.pdfGenerated"),
         url,
-        downloadText: t("glicoAssistant.query.pdfDownload")
+        downloadText: t("glicoAssistant.query.pdfDownload"),
+        patientId: next.context.patient_id,
+        patientName: selectedPatientName,
+        startDate,
+        endDate
       });
     } catch (reason) {
       if (activeConversationId.current !== conversation.id) return;
@@ -1017,11 +1040,30 @@ export default function GlicoAssistantPage() {
                     <div className="glico__pdf">
                       <h3>{message.title}</h3>
                       <p>{message.message}</p>
-                      {message.url && (
-                        <a href={message.url} className="react-button react-button--primary" download>
-                          {message.downloadText}
-                        </a>
-                      )}
+                      <div className="glico__pdf-actions">
+                        {message.url && (
+                          <a href={message.url} className="react-button react-button--primary" download>
+                            {message.downloadText}
+                          </a>
+                        )}
+                        {isDoctor && conversation?.role === "doctor" && selectedPatient && selectedPatient === message.patientId && message.startDate && message.endDate ? (
+                          <button
+                            type="button"
+                            className="react-button react-button--ghost"
+                            onClick={() => {
+                              setFhirNotice("");
+                              setFhirTarget({
+                                patientId: message.patientId,
+                                patientName: message.patientName || selectedPatientName,
+                                startDate: message.startDate,
+                                endDate: message.endDate
+                              });
+                            }}
+                          >
+                            {t("fhirExport.action.button")}
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                   ) : (
                     <p>{message.text}</p>
@@ -1139,6 +1181,24 @@ export default function GlicoAssistantPage() {
             </form>
           </div>
         </section>
+      ) : null}
+
+      {fhirNotice ? (
+        <p className="react-form-message is-success" role="status">
+          {fhirNotice}
+        </p>
+      ) : null}
+
+      {isDoctor ? (
+        <FhirExportDialog
+          open={Boolean(fhirTarget)}
+          patientId={fhirTarget?.patientId || ""}
+          patientName={fhirTarget?.patientName || selectedPatientName}
+          startDate={fhirTarget?.startDate || ""}
+          endDate={fhirTarget?.endDate || ""}
+          onClose={() => setFhirTarget(null)}
+          onSuccess={() => setFhirNotice(t("fhirExport.success"))}
+        />
       ) : null}
 
       <div className="glico__notes"><GlicoNotes languageModel={Boolean(capabilities?.language_model)} /></div>

@@ -636,6 +636,13 @@
   min-height: 44px;
 }
 
+.glico__pdf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 /* Tools panel forms */
 .glico__period-form,
 .glico__collaboration-form {

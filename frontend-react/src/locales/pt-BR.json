@@ -1435,5 +1435,57 @@
       "emptyDescription": "Quando você conectar o Muse no WhatsApp, o acesso ativo aparece aqui para você acompanhar ou desconectar quando quiser.",
       "emptyCta": "Conectar pelo WhatsApp"
     }
+  },
+  "fhirExport": {
+    "action": {
+      "button": "Exportar dados clínicos (FHIR/JSON)",
+      "selectRangeHint": "Selecione um intervalo contínuo de datas para exportar em FHIR/JSON."
+    },
+    "success": "Arquivo FHIR/JSON gerado e download iniciado.",
+    "dialog": {
+      "title": "Exportar dados clínicos (FHIR/JSON)",
+      "subtitle": "Gere um arquivo FHIR R4 para o período selecionado.",
+      "patientLabel": "Paciente",
+      "patientFallback": "Paciente vinculado",
+      "periodLabel": "Período",
+      "periodValue": "{{start}} até {{end}}",
+      "identifierTypeLabel": "Identificador nacional complementar",
+      "typeCpf": "CPF",
+      "typeCns": "CNS (Cartão Nacional de Saúde)",
+      "cnsUseLabel": "Tipo do CNS",
+      "cnsOfficial": "Definitivo",
+      "cnsTemp": "Provisório",
+      "cpfInputLabel": "CPF do paciente",
+      "cnsInputLabel": "CNS do paciente",
+      "cpfPlaceholder": "000.000.000-00",
+      "cnsPlaceholder": "15 dígitos do CNS",
+      "cpfHint": "Informe os 11 dígitos do CPF.",
+      "cnsHint": "Informe os 15 dígitos do CNS.",
+      "notice": "O identificador será utilizado apenas para gerar este arquivo e não será salvo no MyGlico. Confirme que pertence ao paciente. O arquivo contém dados de saúde; utilize-o apenas para finalidade autorizada.",
+      "confirmLabel": "Confirmo os dados e estou autorizado a realizar esta exportação.",
+      "cancel": "Cancelar",
+      "submit": "Exportar JSON",
+      "exporting": "Gerando arquivo..."
+    },
+    "errors": {
+      "cpfRequired": "Informe o CPF do paciente.",
+      "cnsRequired": "Informe o CNS do paciente.",
+      "invalidCpf": "CPF inválido. Confira os 11 dígitos informados.",
+      "invalidCns": "CNS inválido. Confira os 15 dígitos informados.",
+      "invalidCnsUse": "Selecione se o CNS é definitivo ou provisório.",
+      "confirmationRequired": "Confirme a declaração de autorização antes de exportar.",
+      "noEligibleReadings": "Não há leituras clínicas elegíveis neste período.",
+      "tooLarge": "O período ou o volume de leituras excede o limite de exportação (366 dias ou 3 MiB). Reduza o intervalo.",
+      "invalidPeriod": "Período inválido. Verifique as datas de início e fim.",
+      "inconsistentData": "Alguns registros clínicos deste período estão com origem ou contexto inconsistente e não puderam ser exportados.",
+      "demoBlocked": "Contas de demonstração ou inativas não podem realizar exportação clínica FHIR.",
+      "unauthorized": "Sua sessão expirou. Entre novamente para exportar.",
+      "forbidden": "Você não tem permissão para realizar esta exportação.",
+      "notFound": "Paciente não encontrado ou vínculo médico inativo.",
+      "rateLimited": "Muitas solicitações de exportação. Aguarde alguns instantes e tente novamente.",
+      "timeout": "A geração do arquivo demorou mais que o esperado. Tente novamente com um período menor.",
+      "genericValidation": "Não foi possível validar os dados informados para exportação.",
+      "generic": "Não foi possível gerar o arquivo FHIR/JSON. Tente novamente."
+    }
   }
 }
