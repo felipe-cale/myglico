@@ -1198,12 +1198,6 @@ def api_patient_report_fhir(
     require_csrf(request, principal)
     if principal.doctor is None:
         raise HTTPException(status_code=403, detail="fhir_doctor_role_required")
-    if (
-        principal.doctor.is_demo
-        or principal.account.is_demo
-        or principal.account.account_status != "active"
-    ):
-        raise HTTPException(status_code=403, detail="fhir_demo_account_blocked")
 
     _enforce_rate_limit(request, "fhir_export", principal.account.id)
 

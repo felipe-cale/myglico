@@ -52,9 +52,6 @@ function mapFhirExportError(error, t) {
   ) {
     return t("fhirExport.errors.inconsistentData");
   }
-  if (detail === "fhir_demo_account_blocked" || detail === "fhir_demo_or_inactive_patient_blocked") {
-    return t("fhirExport.errors.demoBlocked");
-  }
   if (error?.status === 401) return t("fhirExport.errors.unauthorized");
   if (error?.status === 403) return t("fhirExport.errors.forbidden");
   if (error?.status === 404) return t("fhirExport.errors.notFound");

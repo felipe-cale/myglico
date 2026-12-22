@@ -1478,7 +1478,6 @@
       "tooLarge": "O período ou o volume de leituras excede o limite de exportação (366 dias ou 3 MiB). Reduza o intervalo.",
       "invalidPeriod": "Período inválido. Verifique as datas de início e fim.",
       "inconsistentData": "Alguns registros clínicos deste período estão com origem ou contexto inconsistente e não puderam ser exportados.",
-      "demoBlocked": "Contas de demonstração ou inativas não podem realizar exportação clínica FHIR.",
       "unauthorized": "Sua sessão expirou. Entre novamente para exportar.",
       "forbidden": "Você não tem permissão para realizar esta exportação.",
       "notFound": "Paciente não encontrado ou vínculo médico inativo.",

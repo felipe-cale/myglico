@@ -8,7 +8,7 @@ This document defines the internal clinical export endpoint, transient identifie
 - **Export:** `POST /api/patients/{patient_id}/report.fhir.json`
   - **Authentication:** Web session cookie (`require_session`). Bearer/MCP tokens are not accepted.
   - **Authorization:** Doctor role (`principal.doctor`) with an `ACTIVE` `PatientDoctorLink` for `patient_id` re-verified on every request. Patient accounts receive `403` even for their own records. Absent or unlinked patients return an indistinguishable `404`.
-  - **Demo / inactive accounts:** Blocked with `403` (`fhir_demo_account_blocked`, `fhir_demo_or_inactive_patient_blocked`).
+  - **Demo / inactive accounts:** No longer blocked for being demo or inactive; patients without a linked `user_account` still fail with `422` (`fhir_inconsistent_patient`). All other authorization and integrity checks remain enforced.
   - **Origin & CSRF:** Enforces same-origin (`Origin` / `Referer` via `is_same_origin`) and `X-MyGlico-CSRF` HMAC validation (`require_csrf`).
     - **Known limitation (proxy/Host dependency):** `is_same_origin` derives the expected origin from `request.base_url` (which relies on the `Host` header and, when `trust_forwarded_proto` is enabled, `X-Forwarded-Proto`) because there is no separate configured origin allowlist in `app/core/config.py`. Production deployments must ensure the reverse proxy / Vercel edge normalizes and overwrites `Host` and `X-Forwarded-Proto` before forwarding to FastAPI.
   - **Rate limiting:** `fhir_export` bucket (10 requests / 60s per doctor account and IP); identifiers are never included in rate-limit keys.
