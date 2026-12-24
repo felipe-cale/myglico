@@ -635,6 +635,20 @@
       "ctaPrimary": "Crear cuenta para usar en WhatsApp",
       "ctaSecondary": "Ya tengo cuenta"
     },
+    "fhir": {
+      "title": "Tus datos en el estándar abierto FHIR",
+      "body": "FHIR es el estándar internacional para compartir datos de salud. En MyGlico, tú o tu médico vinculado pueden exportar tus lecturas en JSON FHIR R4 con perfiles BR Core, listas para importar en otros sistemas y plataformas de historia clínica.",
+      "highlights": {
+        "patientAndDoctor": "Exportación realizada por el propio paciente o por su médico vinculado.",
+        "format": "Archivo JSON en el estándar FHIR R4 con perfiles BR Core.",
+        "portable": "Datos portátiles para otros sistemas y plataformas de historia clínica."
+      },
+      "tags": [
+        "JSON",
+        "FHIR R4",
+        "BR Core"
+      ]
+    },
     "consent": {
       "title": "Tú decides quién te acompaña",
       "body": "Cada vínculo con un médico es una invitación tuya, y puedes revocarlo cuando quieras."
