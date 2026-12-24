@@ -31,7 +31,7 @@ const IDENTIFIER_ERROR_DETAILS = new Set([
   "fhir_cns_use_not_allowed"
 ]);
 
-function mapFhirExportError(error, t) {
+function mapFhirExportError(error, t, isPatientMode = false) {
   if (error?.code === "aborted") return "";
   if (error?.code === "timeout") return t("fhirExport.errors.timeout");
   const detail = error?.detail;
@@ -54,7 +54,9 @@ function mapFhirExportError(error, t) {
   }
   if (error?.status === 401) return t("fhirExport.errors.unauthorized");
   if (error?.status === 403) return t("fhirExport.errors.forbidden");
-  if (error?.status === 404) return t("fhirExport.errors.notFound");
+  if (error?.status === 404) {
+    return t(isPatientMode ? "fhirExport.errors.patientNotFound" : "fhirExport.errors.notFound");
+  }
   if (error?.status === 413) return t("fhirExport.errors.tooLarge");
   if (error?.status === 429) return t("fhirExport.errors.rateLimited");
   if (error?.status === 422) return t("fhirExport.errors.genericValidation");
@@ -63,6 +65,7 @@ function mapFhirExportError(error, t) {
 
 export default function FhirExportDialog({
   open,
+  mode = "doctor",
   patientId,
   patientName,
   startDate,
@@ -71,6 +74,7 @@ export default function FhirExportDialog({
   onSuccess
 }) {
   const { t, i18n } = useTranslation();
+  const isPatientMode = mode === "patient";
   const titleId = useId();
   const descriptionId = useId();
   const identifierInputId = useId();
@@ -183,8 +187,8 @@ export default function FhirExportDialog({
     if (!normalizedDigits) {
       setError(
         identifierType === "cpf"
-          ? t("fhirExport.errors.cpfRequired")
-          : t("fhirExport.errors.cnsRequired")
+          ? t(isPatientMode ? "fhirExport.errors.patientCpfRequired" : "fhirExport.errors.cpfRequired")
+          : t(isPatientMode ? "fhirExport.errors.patientCnsRequired" : "fhirExport.errors.cnsRequired")
       );
       setErrorField("identifier");
       setErrorSeq((n) => n + 1);
@@ -234,7 +238,7 @@ export default function FhirExportDialog({
       setIdentifierValue("");
       setConfirmed(false);
       setBusy(false);
-      setError(mapFhirExportError(reason, t));
+      setError(mapFhirExportError(reason, t, isPatientMode));
       setErrorField(
         IDENTIFIER_ERROR_DETAILS.has(reason?.detail)
           ? "identifier"
@@ -268,8 +272,8 @@ export default function FhirExportDialog({
       >
         <div className="react-dialog__header">
           <div>
-            <h3 id={titleId}>{t("fhirExport.dialog.title")}</h3>
-            <p id={descriptionId}>{t("fhirExport.dialog.subtitle")}</p>
+            <h3 id={titleId}>{t(isPatientMode ? "fhirExport.dialog.patientTitle" : "fhirExport.dialog.title")}</h3>
+            <p id={descriptionId}>{t(isPatientMode ? "fhirExport.dialog.patientSubtitle" : "fhirExport.dialog.subtitle")}</p>
           </div>
           <button
             type="button"
@@ -284,10 +288,12 @@ export default function FhirExportDialog({
         <form className="react-fhir-form-shell" onSubmit={handleSubmit} noValidate>
           <div className="react-dialog__body react-fhir-form">
           <div className="react-fhir-summary">
-            <div className="react-fhir-summary__item">
-              <span>{t("fhirExport.dialog.patientLabel")}</span>
-              <strong>{patientName || t("fhirExport.dialog.patientFallback")}</strong>
-            </div>
+            {!isPatientMode ? (
+              <div className="react-fhir-summary__item">
+                <span>{t("fhirExport.dialog.patientLabel")}</span>
+                <strong>{patientName || t("fhirExport.dialog.patientFallback")}</strong>
+              </div>
+            ) : null}
             <div className="react-fhir-summary__item">
               <span>{t("fhirExport.dialog.periodLabel")}</span>
               <strong>{periodText}</strong>
@@ -351,8 +357,8 @@ export default function FhirExportDialog({
           <div className="react-field">
             <label htmlFor={identifierInputId}>
               {identifierType === "cpf"
-                ? t("fhirExport.dialog.cpfInputLabel")
-                : t("fhirExport.dialog.cnsInputLabel")}
+                ? t(isPatientMode ? "fhirExport.dialog.patientCpfInputLabel" : "fhirExport.dialog.cpfInputLabel")
+                : t(isPatientMode ? "fhirExport.dialog.patientCnsInputLabel" : "fhirExport.dialog.cnsInputLabel")}
             </label>
             <input
               id={identifierInputId}
@@ -420,7 +426,7 @@ export default function FhirExportDialog({
           </div>
 
           <div className="react-fhir-notice">
-            <p>{t("fhirExport.dialog.notice")}</p>
+            <p>{t(isPatientMode ? "fhirExport.dialog.patientNotice" : "fhirExport.dialog.notice")}</p>
           </div>
 
           <label className="react-fhir-checkbox">
@@ -439,7 +445,7 @@ export default function FhirExportDialog({
               }}
               disabled={busy}
             />
-            <span>{t("fhirExport.dialog.confirmLabel")}</span>
+            <span>{t(isPatientMode ? "fhirExport.dialog.patientConfirmLabel" : "fhirExport.dialog.confirmLabel")}</span>
           </label>
 
           {error ? (
@@ -468,7 +474,7 @@ export default function FhirExportDialog({
               className="react-button react-button--primary"
               disabled={busy}
             >
-              {busy ? t("fhirExport.dialog.exporting") : t("fhirExport.dialog.submit")}
+              {busy ? t("fhirExport.dialog.exporting") : t(isPatientMode ? "fhirExport.dialog.patientSubmit" : "fhirExport.dialog.submit")}
             </button>
           </div>
         </form>

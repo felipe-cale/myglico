@@ -1011,7 +1011,7 @@ export default function PatientDetailPage() {
       filters.end_date === filters.available_end_date
   );
   const canShowFullHistory = Boolean(filters.available_start_date && filters.available_end_date && (!isFullHistory || requestedDates.length > 0));
-  const canExportFhir = Boolean(isDoctorView && !isOwnPatientView && !isDayMode && filters.start_date && filters.end_date);
+  const canExportFhir = Boolean((isOwnPatientView || isDoctorView) && !isDayMode && filters.start_date && filters.end_date);
   const reportUrl = patientReportPdfUrl(patient.id, {
     startDate: filters.start_date,
     endDate: filters.end_date,
@@ -1186,7 +1186,7 @@ export default function PatientDetailPage() {
             >
               {t("patientDetail.hero.downloadReport")}
             </a>
-            {isDoctorView && !isOwnPatientView ? (
+            {(isOwnPatientView || isDoctorView) ? (
               <>
                 <button
                   type="button"
@@ -1199,7 +1199,7 @@ export default function PatientDetailPage() {
                   aria-describedby={isDayMode ? fhirRangeHintId : undefined}
                   title={isDayMode ? t("fhirExport.action.selectRangeHint") : undefined}
                 >
-                  {t("fhirExport.action.button")}
+                  {t(isOwnPatientView ? "fhirExport.action.patientButton" : "fhirExport.action.button")}
                 </button>
                 {isDayMode ? (
                   <span id={fhirRangeHintId} className="react-visually-hidden">
@@ -1783,9 +1783,10 @@ export default function PatientDetailPage() {
         />
       ) : null}
 
-      {isDoctorView && !isOwnPatientView ? (
+      {(isOwnPatientView || isDoctorView) ? (
         <FhirExportDialog
           open={fhirExportOpen}
+          mode={isOwnPatientView ? "patient" : "doctor"}
           patientId={patient.id}
           patientName={patient.display_name}
           startDate={filters.start_date}
