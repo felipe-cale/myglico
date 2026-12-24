@@ -1182,8 +1182,8 @@ class FhirReportExportPayload(BaseModel):
 def api_patient_fhir_export_csrf(
     principal: SessionPrincipal = Depends(require_session),
 ) -> dict[str, str]:
-    if principal.doctor is None:
-        raise HTTPException(status_code=403, detail="fhir_doctor_role_required")
+    if principal.doctor is None and principal.patient is None:
+        raise HTTPException(status_code=403, detail="fhir_role_required")
     return {"token": csrf_token(principal.session.id)}
 
 
@@ -1196,8 +1196,15 @@ def api_patient_report_fhir(
     db: Session = Depends(get_db),
 ) -> Response:
     require_csrf(request, principal)
-    if principal.doctor is None:
-        raise HTTPException(status_code=403, detail="fhir_doctor_role_required")
+    if principal.patient is not None:
+        # Session identity overrides the URL patient_id so a patient can only export their own data.
+        effective_patient_id = principal.patient.id
+        doctor_id: str | None = None
+    elif principal.doctor is not None:
+        effective_patient_id = patient_id
+        doctor_id = principal.doctor.id
+    else:
+        raise HTTPException(status_code=403, detail="fhir_role_required")
 
     _enforce_rate_limit(request, "fhir_export", principal.account.id)
 
@@ -1207,8 +1214,8 @@ def api_patient_report_fhir(
     try:
         result = execute_patient_fhir_export(
             db,
-            patient_id=patient_id,
-            doctor_id=principal.doctor.id,
+            patient_id=effective_patient_id,
+            doctor_id=doctor_id,
             actor_user_id=principal.account.id,
             start_date=payload.start_date,
             end_date=payload.end_date,

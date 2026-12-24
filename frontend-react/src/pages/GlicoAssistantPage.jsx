@@ -1046,7 +1046,10 @@ export default function GlicoAssistantPage() {
                             {message.downloadText}
                           </a>
                         )}
-                        {isDoctor && conversation?.role === "doctor" && selectedPatient && selectedPatient === message.patientId && message.startDate && message.endDate ? (
+                        {message.patientId && message.startDate && message.endDate && (
+                          (isDoctor && conversation?.role === "doctor" && selectedPatient && selectedPatient === message.patientId)
+                          || (!isDoctor && conversation?.role === "patient")
+                        ) ? (
                           <button
                             type="button"
                             className="react-button react-button--ghost"
@@ -1060,7 +1063,7 @@ export default function GlicoAssistantPage() {
                               });
                             }}
                           >
-                            {t("fhirExport.action.button")}
+                            {t(isDoctor ? "fhirExport.action.button" : "fhirExport.action.patientButton")}
                           </button>
                         ) : null}
                       </div>
@@ -1189,17 +1192,16 @@ export default function GlicoAssistantPage() {
         </p>
       ) : null}
 
-      {isDoctor ? (
-        <FhirExportDialog
-          open={Boolean(fhirTarget)}
-          patientId={fhirTarget?.patientId || ""}
-          patientName={fhirTarget?.patientName || selectedPatientName}
-          startDate={fhirTarget?.startDate || ""}
-          endDate={fhirTarget?.endDate || ""}
-          onClose={() => setFhirTarget(null)}
-          onSuccess={() => setFhirNotice(t("fhirExport.success"))}
-        />
-      ) : null}
+      <FhirExportDialog
+        open={Boolean(fhirTarget)}
+        mode={isDoctor ? "doctor" : "patient"}
+        patientId={fhirTarget?.patientId || ""}
+        patientName={fhirTarget?.patientName || selectedPatientName}
+        startDate={fhirTarget?.startDate || ""}
+        endDate={fhirTarget?.endDate || ""}
+        onClose={() => setFhirTarget(null)}
+        onSuccess={() => setFhirNotice(t("fhirExport.success"))}
+      />
 
       <div className="glico__notes"><GlicoNotes languageModel={Boolean(capabilities?.language_model)} /></div>
     </section>

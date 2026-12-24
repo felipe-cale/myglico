@@ -41,12 +41,13 @@ test.describe("Group 14 - FHIR clinical export", () => {
     });
     expect(added.status).toBe(201);
 
-    // Patient view must NOT show the FHIR export button.
+    // Patient view shows patient FHIR button (not doctor button).
     const patUi = await browserSession("patientA");
     await patUi.authenticateWithApi();
     await patUi.page.goto(ROUTES.patientDetail(patient.patientId));
     await expect(patUi.page.getByRole("link", { name: tx("patientDetail.hero.downloadReport") })).toBeVisible();
     await expect(patUi.page.getByRole("button", { name: tx("fhirExport.action.button") })).toHaveCount(0);
+    await expect(patUi.page.getByRole("button", { name: tx("fhirExport.action.patientButton") })).toBeVisible();
 
     // Doctor view on mobile (390x844)
     const docUi = await browserSession("doctorA");
@@ -251,5 +252,57 @@ test.describe("Group 14 - FHIR clinical export", () => {
     expect(bundle.entry[0].resource.identifier[0].system).toBe("https://saude.gov.br/fhir/sid/cns");
     expect(bundle.entry[0].resource.identifier[0].use).toBe("temp");
     expect(bundle.entry[0].resource.identifier[0].value).toBe(validCns);
+  });
+
+  test("patient exports own data from Minhas leituras and Glico PDF card", async ({ actor, browserSession }) => {
+    const patient = await actor("patientA");
+
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const added = await api.addGlucoseRecord(patient.request, patient.patientId, {
+      measured_at: `${yesterday}T08:30:00`,
+      glucose_mg_dl: 112,
+      context_label: "pre_breakfast"
+    });
+    expect(added.status).toBe(201);
+
+    const patUi = await browserSession("patientA");
+    await patUi.authenticateWithApi();
+    await patUi.page.setViewportSize({ width: 1280, height: 800 });
+    await patUi.page.goto(ROUTES.patientDetail(patient.patientId));
+
+    const detailBtn = patUi.page.getByRole("button", { name: tx("fhirExport.action.patientButton") });
+    await expect(detailBtn).toBeVisible();
+    await detailBtn.click();
+
+    const dialog = patUi.page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: tx("fhirExport.dialog.patientTitle") })).toBeVisible();
+    await expect(dialog.getByText(tx("fhirExport.dialog.patientLabel"))).toHaveCount(0);
+
+    const validCpf = makeCpf("529982247");
+    await dialog.getByRole("textbox").fill(validCpf);
+    await dialog.getByRole("checkbox").check();
+
+    const downloadPromise1 = patUi.page.waitForEvent("download");
+    await dialog.getByRole("button", { name: tx("fhirExport.dialog.patientSubmit") }).click();
+    const download1 = await downloadPromise1;
+    expect(download1.suggestedFilename()).toMatch(/^myglico-fhir-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}\.json$/);
+
+    // Glico PDF card on mobile viewport
+    await patUi.page.setViewportSize({ width: 390, height: 844 });
+    await patUi.page.goto("/glico");
+    await patUi.page.getByRole("button", { name: tx("glicoAssistant.chips.reportMonths_one", "pt-BR", { count: 1 }) }).click();
+    const glicoFhirBtn = patUi.page.getByRole("button", { name: tx("fhirExport.action.patientButton") });
+    await expect(glicoFhirBtn).toBeVisible();
+    await glicoFhirBtn.click();
+
+    const glicoDialog = patUi.page.getByRole("dialog");
+    await expect(glicoDialog).toBeVisible();
+    await glicoDialog.getByRole("textbox").fill(validCpf);
+    await glicoDialog.getByRole("checkbox").check();
+    const downloadPromise2 = patUi.page.waitForEvent("download");
+    await glicoDialog.getByRole("button", { name: tx("fhirExport.dialog.patientSubmit") }).click();
+    const download2 = await downloadPromise2;
+    expect(download2.suggestedFilename()).toMatch(/^myglico-fhir-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}\.json$/);
   });
 });

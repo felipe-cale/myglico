@@ -223,25 +223,6 @@ def test_fhir_ca03_ca04_authorization_and_csrf_boundaries(world):
         ).delete()
         db.commit()
 
-    # Patient own data -> 403
-    pat_csrf = doctor.client.get("/api/glico/csrf")
-    pat_csrf_self = patient.client.get("/api/glico/csrf").json()["token"]
-    resp_pat = patient.client.post(
-        f"/api/patients/{patient.id}/report.fhir.json",
-        headers={"Origin": "https://testserver", "X-MyGlico-CSRF": pat_csrf_self},
-        json=payload,
-    )
-    assert resp_pat.status_code == 403
-
-    # Cross-origin -> 403
-    doc_headers = _csrf_headers(doctor.client)
-    resp_cross = doctor.client.post(
-        f"/api/patients/{patient.id}/report.fhir.json",
-        headers={"Origin": "https://evil.example", "X-MyGlico-CSRF": doc_headers["X-MyGlico-CSRF"]},
-        json=payload,
-    )
-    assert resp_cross.status_code == 403
-
     # Unlinked doctor -> 404 (indistinguishable from absent patient)
     assert stranger_doctor.client.post(
         f"/api/patients/{patient.id}/report.fhir.json",
@@ -253,6 +234,15 @@ def test_fhir_ca03_ca04_authorization_and_csrf_boundaries(world):
         headers=stranger_headers,
         json=payload,
     ).status_code == 404
+
+    # Cross-origin -> 403
+    doc_headers = _csrf_headers(doctor.client)
+    resp_cross = doctor.client.post(
+        f"/api/patients/{patient.id}/report.fhir.json",
+        headers={"Origin": "https://evil.example", "X-MyGlico-CSRF": doc_headers["X-MyGlico-CSRF"]},
+        json=payload,
+    )
+    assert resp_cross.status_code == 403
 
     # CA-04: Link active then revoked -> 404
     link_id = _link_active(world, patient.id, doctor.id)
@@ -698,3 +688,225 @@ def test_fhir_byte_cap_3mib_returns_413_and_missing_source_returns_422(world, mo
             .count()
             == 0
         )
+
+
+
+def test_fhir_patient_self_export_cpf_cns_isolation_and_audit(world):
+    reset_rate_limit()
+    patient_a = world.patient()
+    patient_b = world.patient()
+
+    with SessionLocal() as db:
+        pat_a = db.get(Patient, patient_a.id)
+        pat_b = db.get(Patient, patient_b.id)
+        create_manual_glucose_record(
+            db,
+            patient=pat_a,
+            measured_at=datetime(2026, 12, 10, 10, 15, 0),
+            glucose_mg_dl=114.0,
+            context_label="pre_breakfast",
+            notes="Patient A private note",
+            actor_user_id=pat_a.user_account_id,
+        )
+        create_manual_glucose_record(
+            db,
+            patient=pat_b,
+            measured_at=datetime(2026, 12, 10, 11, 30, 0),
+            glucose_mg_dl=245.0,
+            context_label="post_lunch",
+            notes="Patient B private note",
+            actor_user_id=pat_b.user_account_id,
+        )
+
+    cpf = _make_cpf("529982247")
+    cns = _make_cns_cadsus("70000000000002")
+    headers = _csrf_headers(patient_a.client)
+
+    # Patient A exports own data with CPF
+    resp_cpf = patient_a.client.post(
+        f"/api/patients/{patient_a.id}/report.fhir.json",
+        headers=headers,
+        json={
+            "start_date": "2026-12-10",
+            "end_date": "2026-12-10",
+            "identifier_type": "cpf",
+            "identifier_value": cpf,
+            "confirmed": True,
+        },
+    )
+    assert resp_cpf.status_code == 200
+    assert resp_cpf.headers["content-type"].startswith("application/fhir+json")
+    assert "no-store" in resp_cpf.headers["cache-control"]
+    assert resp_cpf.headers["x-content-type-options"] == "nosniff"
+    bundle_cpf = resp_cpf.json()
+    assert bundle_cpf["entry"][0]["resource"]["id"] == patient_a.id
+    assert bundle_cpf["entry"][0]["resource"]["identifier"][0]["system"] == CPF_SYSTEM
+    assert bundle_cpf["entry"][0]["resource"]["identifier"][0]["value"] == cpf
+    assert bundle_cpf["entry"][1]["resource"]["valueQuantity"]["value"] == 114.0
+    assert "Patient A private note" not in resp_cpf.text
+    assert "Patient B" not in resp_cpf.text
+
+    # Patient A exports own data with CNS (official)
+    resp_cns = patient_a.client.post(
+        f"/api/patients/{patient_a.id}/report.fhir.json",
+        headers=headers,
+        json={
+            "start_date": "2026-12-10",
+            "end_date": "2026-12-10",
+            "identifier_type": "cns",
+            "identifier_value": cns,
+            "cns_use": "official",
+            "confirmed": True,
+        },
+    )
+    assert resp_cns.status_code == 200
+    bundle_cns = resp_cns.json()
+    assert bundle_cns["entry"][0]["resource"]["identifier"][0]["system"] == CNS_SYSTEM
+    assert bundle_cns["entry"][0]["resource"]["identifier"][0]["use"] == "official"
+    assert bundle_cns["entry"][0]["resource"]["identifier"][0]["value"] == cns
+
+    # Session overrides URL patient_id: posting to patient_b.id still exports ONLY patient_a's data
+    resp_override = patient_a.client.post(
+        f"/api/patients/{patient_b.id}/report.fhir.json",
+        headers=headers,
+        json={
+            "start_date": "2026-12-10",
+            "end_date": "2026-12-10",
+            "identifier_type": "cpf",
+            "identifier_value": cpf,
+            "confirmed": True,
+        },
+    )
+    assert resp_override.status_code == 200
+    bundle_override = resp_override.json()
+    assert bundle_override["entry"][0]["resource"]["id"] == patient_a.id
+    assert bundle_override["entry"][1]["resource"]["valueQuantity"]["value"] == 114.0
+    assert "245" not in resp_override.text
+
+    # Audit recorded as self-export by patient without link_id and without CPF/CNS numbers
+    with SessionLocal() as db:
+        events_a = (
+            db.query(ProvenanceEvent)
+            .filter(
+                ProvenanceEvent.activity_type == FHIR_EXPORT_ACTIVITY_TYPE,
+                ProvenanceEvent.entity_id == patient_a.id,
+            )
+            .all()
+        )
+        events_b = (
+            db.query(ProvenanceEvent)
+            .filter(
+                ProvenanceEvent.activity_type == FHIR_EXPORT_ACTIVITY_TYPE,
+                ProvenanceEvent.entity_id == patient_b.id,
+            )
+            .all()
+        )
+        assert len(events_a) == 3
+        assert len(events_b) == 0
+        for ev in events_a:
+            meta = ev.metadata_json
+            meta_str = json.dumps(meta)
+            assert cpf not in meta_str
+            assert cns not in meta_str
+            assert meta["actor_role"] == "patient"
+            assert meta["link_id"] is None
+            assert meta["identifier_included"] is True
+            assert meta["identifier_type"] in {"cpf", "cns"}
+            assert meta["eligible_count"] == 1
+            assert meta["start_date"] == "2026-12-10"
+            assert meta["end_date"] == "2026-12-10"
+
+
+def test_fhir_patient_validation_and_assistant_token_rejected(world):
+    reset_rate_limit()
+    from app.services.integration import SCOPES, create_token
+
+    patient = world.patient()
+    with SessionLocal() as db:
+        pat = db.get(Patient, patient.id)
+        create_manual_glucose_record(
+            db,
+            patient=pat,
+            measured_at=datetime(2026, 12, 10, 10, 0, 0),
+            glucose_mg_dl=108.0,
+            actor_user_id=pat.user_account_id,
+        )
+        _, raw_assistant_token = create_token(
+            db,
+            account=pat.user_account,
+            patient=pat,
+            name="whatsapp-assistant",
+            scopes=list(SCOPES),
+            expires_in_days=30,
+            client_request_id="req-fhir-patient-token-test",
+        )
+        db.commit()
+
+    headers = _csrf_headers(patient.client)
+    cpf = _make_cpf("529982247")
+
+    # Missing identifier -> 422
+    resp_missing = patient.client.post(
+        f"/api/patients/{patient.id}/report.fhir.json",
+        headers=headers,
+        json={
+            "start_date": "2026-12-10",
+            "end_date": "2026-12-10",
+            "identifier_type": "cpf",
+            "identifier_value": "",
+            "confirmed": True,
+        },
+    )
+    assert resp_missing.status_code == 422
+
+    # Invalid identifier -> 422 without echoing
+    bad_cpf = "98765432101"
+    resp_invalid = patient.client.post(
+        f"/api/patients/{patient.id}/report.fhir.json",
+        headers=headers,
+        json={
+            "start_date": "2026-12-10",
+            "end_date": "2026-12-10",
+            "identifier_type": "cpf",
+            "identifier_value": bad_cpf,
+            "confirmed": True,
+        },
+    )
+    assert resp_invalid.status_code == 422
+    assert bad_cpf not in resp_invalid.text
+
+    # Missing confirmation -> 422
+    resp_unconfirmed = patient.client.post(
+        f"/api/patients/{patient.id}/report.fhir.json",
+        headers=headers,
+        json={
+            "start_date": "2026-12-10",
+            "end_date": "2026-12-10",
+            "identifier_type": "cpf",
+            "identifier_value": cpf,
+            "confirmed": False,
+        },
+    )
+    assert resp_unconfirmed.status_code == 422
+    assert resp_unconfirmed.json()["detail"] == "fhir_confirmation_required"
+
+    # Assistant/WhatsApp integration token must NOT gain access
+    anon = world.new_client()
+    assert anon.get(
+        "/api/patients/fhir-export/csrf",
+        headers={"Authorization": f"Bearer {raw_assistant_token}"},
+    ).status_code == 401
+    assert anon.post(
+        f"/api/patients/{patient.id}/report.fhir.json",
+        headers={
+            "Authorization": f"Bearer {raw_assistant_token}",
+            "Origin": "https://testserver",
+        },
+        json={
+            "start_date": "2026-12-10",
+            "end_date": "2026-12-10",
+            "identifier_type": "cpf",
+            "identifier_value": cpf,
+            "confirmed": True,
+        },
+    ).status_code == 401

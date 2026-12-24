@@ -60,7 +60,7 @@ def execute_patient_fhir_export(
     db: Session,
     *,
     patient_id: str,
-    doctor_id: str,
+    doctor_id: str | None,
     actor_user_id: str,
     start_date: date,
     end_date: date,
@@ -74,19 +74,21 @@ def execute_patient_fhir_export(
     if (end_date - start_date).days + 1 > FHIR_EXPORT_MAX_DAYS:
         raise HTTPException(status_code=413, detail="fhir_export_too_large")
 
-    link = db.scalar(
-        select(PatientDoctorLink).where(
-            PatientDoctorLink.patient_id == patient_id,
-            PatientDoctorLink.doctor_id == doctor_id,
-            PatientDoctorLink.status == "ACTIVE",
+    link: PatientDoctorLink | None = None
+    if doctor_id is not None:
+        link = db.scalar(
+            select(PatientDoctorLink).where(
+                PatientDoctorLink.patient_id == patient_id,
+                PatientDoctorLink.doctor_id == doctor_id,
+                PatientDoctorLink.status == "ACTIVE",
+            )
         )
-    )
     patient = db.scalar(
         select(Patient)
         .options(selectinload(Patient.user_account))
         .where(Patient.id == patient_id)
     )
-    if patient is None or link is None:
+    if patient is None or (doctor_id is not None and link is None):
         raise HTTPException(status_code=404, detail="Patient not found.")
 
     if patient.user_account is None:
@@ -181,15 +183,16 @@ def execute_patient_fhir_export(
     if len(payload_bytes) > FHIR_EXPORT_MAX_BYTES:
         raise HTTPException(status_code=413, detail="fhir_export_too_large")
 
-    # Re-verify ACTIVE link right before committing the audit event.
-    active_link_id = db.scalar(
-        select(PatientDoctorLink.id).where(
-            PatientDoctorLink.id == link.id,
-            PatientDoctorLink.status == "ACTIVE",
+    if link is not None:
+        # Re-verify ACTIVE link right before committing the audit event.
+        active_link_id = db.scalar(
+            select(PatientDoctorLink.id).where(
+                PatientDoctorLink.id == link.id,
+                PatientDoctorLink.status == "ACTIVE",
+            )
         )
-    )
-    if active_link_id is None:
-        raise HTTPException(status_code=404, detail="Patient not found.")
+        if active_link_id is None:
+            raise HTTPException(status_code=404, detail="Patient not found.")
 
     audit_event = ProvenanceEvent(
         activity_type=FHIR_EXPORT_ACTIVITY_TYPE,
@@ -200,8 +203,8 @@ def execute_patient_fhir_export(
         source_id=actor_user_id,
         occurred_at=exported_at.replace(tzinfo=None),
         metadata_json={
-            "actor_role": "doctor",
-            "link_id": link.id,
+            "actor_role": "doctor" if link is not None else "patient",
+            "link_id": link.id if link is not None else None,
             "start_date": start_date.isoformat(),
             "end_date": end_date.isoformat(),
             "eligible_count": len(eligible_readings),
@@ -209,6 +212,8 @@ def execute_patient_fhir_export(
             "format": "application/fhir+json",
             "contract_version": FHIR_CONTRACT_VERSION,
             "confirmation": True,
+            "identifier_included": True,
+            "identifier_type": identifier_type,
             "export_id": export_id,
         },
     )
