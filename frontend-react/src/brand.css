@@ -644,6 +644,59 @@
   height: auto;
 }
 
+/* FHIR interoperability */
+
+.lp-feature--fhir {
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  align-items: center;
+  gap: clamp(24px, 5vw, 64px);
+}
+
+.lp-fhir__art {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  padding: clamp(20px, 3vw, 32px);
+  border-radius: 24px;
+  background: var(--brand-sky);
+  min-width: 0;
+}
+
+.lp-fhir__card {
+  width: min(100%, 340px);
+  min-width: 0;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 14px 28px rgba(21, 63, 143, 0.16);
+}
+
+.lp-fhir__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--brand-sky-strong);
+}
+
+.lp-fhir__file {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--brand-cobalt-deep);
+}
+
+.lp-fhir__code {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--react-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* Consent */
 
 .lp-consent {
@@ -708,12 +761,14 @@
   .lp-feature--glico,
   .lp-feature--report,
   .lp-feature--whatsapp,
+  .lp-feature--fhir,
   .lp-duo,
   .lp-consent {
     grid-template-columns: 1fr;
   }
 
-  .lp-wa__art {
+  .lp-wa__art,
+  .lp-fhir__art {
     order: -1;
   }
 

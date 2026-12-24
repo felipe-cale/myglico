@@ -56,6 +56,15 @@ function ShieldIcon() {
   );
 }
 
+function InteropIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M8 7h11m0 0-3-3m3 3-3 3" />
+      <path d="M16 17H5m0 0 3-3m-3 3 3 3" />
+    </svg>
+  );
+}
+
 function Mascot({ name, sizes, alt = "", className, eager = false, width, height }) {
   const webp = (size) => assetUrl(`img/${name}-${size}.webp`);
   const [small, large] = sizes;
@@ -186,6 +195,32 @@ function SheetMock() {
   );
 }
 
+function FhirMock() {
+  const { t } = useTranslation();
+  return (
+    <div className="lp-fhir__art" aria-hidden="true">
+      <div className="lp-fhir__card">
+        <div className="lp-fhir__card-head">
+          <span className="lp-fhir__file">myglico-fhir-r4.json</span>
+        </div>
+        <pre className="lp-fhir__code">{`{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    "BRCorePatient",
+    "Observation (mg/dL)"
+  ]
+}`}</pre>
+      </div>
+      <ul className="lp-sheet__langs">
+        {t("landing.fhir.tags", { returnObjects: true }).map((tag) => (
+          <li key={tag}>{tag}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function LandingPage() {
   const { t } = useTranslation();
   useDocumentTitle(null);
@@ -298,6 +333,34 @@ export default function LandingPage() {
             decoding="async"
           />
         </div>
+      </section>
+
+      <section className="lp-feature lp-feature--fhir" aria-labelledby="lp-fhir-heading">
+        <div className="lp-feature__copy">
+          <h2 id="lp-fhir-heading">{t("landing.fhir.title")}</h2>
+          <p>{t("landing.fhir.body")}</p>
+          <ul className="lp-wa__highlights lp-fhir__highlights">
+            <li>
+              <span className="lp-wa__highlight-icon" aria-hidden="true">
+                <ShieldIcon />
+              </span>
+              <span>{t("landing.fhir.highlights.patientAndDoctor")}</span>
+            </li>
+            <li>
+              <span className="lp-wa__highlight-icon" aria-hidden="true">
+                <PdfIcon />
+              </span>
+              <span>{t("landing.fhir.highlights.format")}</span>
+            </li>
+            <li>
+              <span className="lp-wa__highlight-icon" aria-hidden="true">
+                <InteropIcon />
+              </span>
+              <span>{t("landing.fhir.highlights.portable")}</span>
+            </li>
+          </ul>
+        </div>
+        <FhirMock />
       </section>
 
       <section className="lp-consent">
