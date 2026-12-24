@@ -60,7 +60,11 @@ MIN_CONNECT_REMOTE_INTERVAL = 1.0
 MAX_CONNECT_BACKOFF_EXPONENT = 10
 DEFAULT_REQUEST_TIMEOUT = 45.0
 DEFAULT_RETRY_ATTEMPTS = 3
+DEFAULT_REPORT_RETRY_ATTEMPTS = 4
 DEFAULT_RETRY_BASE_DELAY = 0.5
+DEFAULT_RATE_LIMIT_BASE_DELAY = 2.0
+DEFAULT_MAX_RETRY_AFTER = 60.0
+DEFAULT_RETRY_AFTER_SLOP = 0.25
 RETRYABLE_HTTP_STATUSES = frozenset({502, 503, 504})
 
 EXIT_CONNECTED = 0
@@ -492,10 +496,46 @@ def _is_transient_error(exc: MyGlicoError) -> bool:
     return False
 
 
-def _is_retryable_request_error(exc: MyGlicoError) -> bool:
+def _is_retryable_request_error(exc: MyGlicoError, *, retry_on_429: bool = False) -> bool:
     if exc.is_network_error:
         return True
+    if retry_on_429 and exc.status == 429:
+        return True
     return exc.status in RETRYABLE_HTTP_STATUSES
+
+
+def _header_value(headers: dict, name: str) -> str | None:
+    target = name.lower()
+    for key, value in headers.items():
+        if str(key).lower() == target:
+            return str(value).strip()
+    return None
+
+
+def _validate_pdf_response(_status: int, headers: dict, raw: bytes) -> None:
+    content_length_raw = _header_value(headers, "Content-Length")
+    if content_length_raw is not None:
+        try:
+            expected_length = int(content_length_raw)
+        except ValueError:
+            expected_length = None
+        if expected_length is not None and expected_length >= 0 and len(raw) != expected_length:
+            raise MyGlicoError(
+                f"incomplete PDF download (got {len(raw)} bytes, expected {expected_length})",
+                is_network_error=True,
+            )
+    if not raw:
+        raise MyGlicoError(
+            "incomplete PDF download (empty response)",
+            is_network_error=True,
+        )
+    if not raw.startswith(b"%PDF"):
+        raise MyGlicoError("report download did not return a PDF")
+    if b"%%EOF" not in raw[-64:]:
+        raise MyGlicoError(
+            "incomplete PDF download (missing %%EOF)",
+            is_network_error=True,
+        )
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -534,6 +574,8 @@ class Client:
         self._initialized = False
         self._request_timeout_override: float | None = None
         self._disable_request_retry = False
+        self._report_retry_mode = False
+        self._response_validator: Callable[[int, dict, bytes], None] | None = None
         self._sleep_fn = sleep_fn
         self._last_auth_source: str | None = None
 
@@ -643,6 +685,7 @@ class Client:
             ):
                 raw = b""
             detail = None
+            parsed = None
             try:
                 parsed = json.loads(raw.decode("utf-8", "replace"))
                 detail = parsed.get("detail") or (parsed.get("error") or {}).get("message")
@@ -651,6 +694,10 @@ class Client:
             retry_after = _parse_retry_after(
                 exc.headers.get("Retry-After") if exc.headers else None
             )
+            if retry_after is None and isinstance(parsed, dict):
+                body_retry_after = parsed.get("retry_after")
+                if body_retry_after is not None:
+                    retry_after = _parse_retry_after(str(body_retry_after))
             raise MyGlicoError(
                 f"MyGlico request failed with HTTP {exc.code}",
                 status=exc.code,
@@ -682,24 +729,46 @@ class Client:
         # Serialize once so retries resend the exact same body byte-for-byte.
         data = json.dumps(body).encode("utf-8") if body is not None else None
         effective_retry = retry and not self._disable_request_retry
-        max_attempts = DEFAULT_RETRY_ATTEMPTS if effective_retry else 1
-        for attempt in range(1, max_attempts + 1):
+        retry_on_429 = self._report_retry_mode
+        attempts = (
+            DEFAULT_REPORT_RETRY_ATTEMPTS if retry_on_429 else DEFAULT_RETRY_ATTEMPTS
+        ) if effective_retry else 1
+        for attempt in range(1, attempts + 1):
             try:
-                return self._request_once(
+                status, headers, raw = self._request_once(
                     method, url, data, authenticated=authenticated
                 )
+                if self._response_validator is not None:
+                    self._response_validator(status, headers, raw)
+                return status, headers, raw
             except MyGlicoError as exc:
-                if not effective_retry or not _is_retryable_request_error(exc):
+                if not effective_retry or not _is_retryable_request_error(
+                    exc, retry_on_429=retry_on_429
+                ):
                     raise
-                if attempt >= max_attempts:
+                if (
+                    exc.status == 429
+                    and exc.retry_after is not None
+                    and exc.retry_after > DEFAULT_MAX_RETRY_AFTER
+                ):
+                    raise
+                if attempt >= attempts:
                     raise MyGlicoError(
-                        f"{exc} (after {max_attempts} attempts)",
+                        f"{exc} (after {attempts} attempts)",
                         status=exc.status,
                         detail=exc.detail,
                         retry_after=exc.retry_after,
                         is_network_error=exc.is_network_error,
                     ) from exc
-                delay = DEFAULT_RETRY_BASE_DELAY * (2 ** (attempt - 1))
+                backoff_delay = DEFAULT_RETRY_BASE_DELAY * (2 ** (attempt - 1))
+                if exc.status == 429:
+                    rate_limit_delay = DEFAULT_RATE_LIMIT_BASE_DELAY * (2 ** (attempt - 1))
+                    if exc.retry_after is not None and exc.retry_after > 0:
+                        delay = max(backoff_delay, exc.retry_after + DEFAULT_RETRY_AFTER_SLOP)
+                    else:
+                        delay = min(rate_limit_delay, DEFAULT_MAX_RETRY_AFTER)
+                else:
+                    delay = backoff_delay
                 self._sleep(delay)
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -758,7 +827,13 @@ class Client:
         if result.get("isError"):
             structured = result.get("structuredContent") or {}
             detail = structured.get("error") or "tool_error"
-            raise MyGlicoError(f"MyGlico tool {name} failed", detail=str(detail))
+            raw_retry = structured.get("retry_after")
+            retry_after = _parse_retry_after(str(raw_retry)) if raw_retry is not None else None
+            raise MyGlicoError(
+                f"MyGlico tool {name} failed",
+                detail=str(detail),
+                retry_after=retry_after,
+            )
         structured = result.get("structuredContent")
         if isinstance(structured, dict):
             return structured
@@ -1305,31 +1380,47 @@ class Client:
         if parsed.scheme or parsed.netloc or parsed.path != "/api/integration/report.pdf":
             raise MyGlicoError("MyGlico returned an unexpected report download path")
         path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
-        _status, headers, raw = self._request("GET", path)
-        if not raw.startswith(b"%PDF"):
-            raise MyGlicoError("report download did not return a PDF")
         raw_name = info.get("filename")
         filename = Path(str(raw_name if raw_name is not None else "myglico-report.pdf")).name
         if not filename or filename in {".", ".."}:
             raise MyGlicoError("MyGlico returned an invalid report filename")
         destination = Path(out) if out else Path.cwd() / filename
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        flags = (
-            os.O_WRONLY
-            | os.O_CREAT
-            | getattr(os, "O_BINARY", 0)
-            | (os.O_TRUNC if force else os.O_EXCL)
-        )
+        if not force and destination.exists():
+            raise MyGlicoError(f"{destination} already exists; pass --force to overwrite")
+        previous_report_retry = self._report_retry_mode
+        previous_validator = self._response_validator
+        self._report_retry_mode = True
+        self._response_validator = _validate_pdf_response
         try:
-            fd = os.open(destination, flags, 0o600)
-        except FileExistsError as exc:
-            raise MyGlicoError(f"{destination} already exists; pass --force to overwrite") from exc
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(raw)
-            try:
-                os.fchmod(handle.fileno(), 0o600)
-            except (AttributeError, OSError):
-                pass
+            _status, _headers, raw = self._request("GET", path)
+        finally:
+            self._report_retry_mode = previous_report_retry
+            self._response_validator = previous_validator
+        if not raw.startswith(b"%PDF"):
+            raise MyGlicoError("report download did not return a PDF")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if not force and destination.exists():
+            raise MyGlicoError(f"{destination} already exists; pass --force to overwrite")
+        fd, tmp_name = tempfile.mkstemp(
+            dir=destination.parent,
+            prefix=f".{destination.name}.",
+            suffix=".tmp",
+        )
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(raw)
+                handle.flush()
+                os.fsync(handle.fileno())
+                try:
+                    os.fchmod(handle.fileno(), 0o600)
+                except (AttributeError, OSError):
+                    pass
+            os.replace(tmp_path, destination)
+            _fsync_dir(destination.parent)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
         return {
             "filename": filename,
             "path": str(destination),

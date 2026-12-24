@@ -803,17 +803,23 @@ def get_patient_detail_context(
     }
 
 
-def get_patient_report_context(
+def get_patient_report_period_bounds(
     db: Session,
     patient_id: str,
     start_date: date | None = None,
     end_date: date | None = None,
-) -> dict[str, object] | None:
-    patient = db.get(Patient, patient_id)
-    if patient is None:
+    *,
+    patient: Patient | None = None,
+) -> tuple[Patient, AnalysisRun | None, date | None, date | None, date | None, date | None] | None:
+    resolved_patient = patient if patient is not None else db.get(Patient, patient_id)
+    if resolved_patient is None:
         return None
 
-    latest_run = get_latest_patient_analytics_run(db, patient_id)
+    latest_run = (
+        get_latest_patient_analytics_run(db, patient_id)
+        if (start_date is None and end_date is None)
+        else None
+    )
     metric_bounds = db.execute(
         select(func.min(DailyMetricsCurrent.metric_date), func.max(DailyMetricsCurrent.metric_date)).where(
             DailyMetricsCurrent.patient_id == patient_id,
@@ -824,8 +830,8 @@ def get_patient_report_context(
             GlucoseRecord.patient_id == patient_id,
         )
     ).one()
-    record_start = patient_local_date(record_bounds[0], patient.timezone) if record_bounds[0] else None
-    record_end = patient_local_date(record_bounds[1], patient.timezone) if record_bounds[1] else None
+    record_start = patient_local_date(record_bounds[0], resolved_patient.timezone) if record_bounds[0] else None
+    record_end = patient_local_date(record_bounds[1], resolved_patient.timezone) if record_bounds[1] else None
     available_start = metric_bounds[0] or record_start
     available_end = metric_bounds[1] or record_end
     if start_date is None and end_date is None:
@@ -834,6 +840,23 @@ def get_patient_report_context(
         )
     else:
         resolved_start, resolved_end = _resolve_date_window(available_start, available_end, start_date, end_date)
+    return resolved_patient, latest_run, available_start, available_end, resolved_start, resolved_end
+
+
+def get_patient_report_context(
+    db: Session,
+    patient_id: str,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> dict[str, object] | None:
+    bounds = get_patient_report_period_bounds(
+        db, patient_id, start_date=start_date, end_date=end_date
+    )
+    if bounds is None:
+        return None
+    patient, latest_run, available_start, available_end, resolved_start, resolved_end = bounds
+    if latest_run is None and (start_date is not None or end_date is not None):
+        latest_run = get_latest_patient_analytics_run(db, patient_id)
 
     indicator_query = None
     if latest_run:

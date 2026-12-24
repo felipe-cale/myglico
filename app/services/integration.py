@@ -40,7 +40,10 @@ from app.models.entities import (
 from app.models.integration import IntegrationIdempotencyRecord, IntegrationToken
 from app.services.clinical_pdf import build_patient_report_pdf, patient_report_filename
 from app.services.manual_entry import create_manual_glucose_record
-from app.services.reports import get_patient_report_context
+from app.services.reports import (
+    get_patient_report_context,
+    get_patient_report_period_bounds,
+)
 
 PUBLIC_INSTANCE_URL = "https://myglico.vercel.app"
 TOKEN_PREFIX = "myglico_pat_"
@@ -351,8 +354,12 @@ def resolve_token(
     )
 
 
+_ACCOUNT_SCOPED_LIMITS = frozenset({"integration_report", "integration_report_prepare"})
+
+
 def _consume(principal: TokenPrincipal, scope: str) -> None:
-    allowed, retry_after = consume_rate_limit(scope, principal.ip_address, principal.token.id)
+    identity = principal.account.id if scope in _ACCOUNT_SCOPED_LIMITS else principal.token.id
+    allowed, retry_after = consume_rate_limit(scope, principal.ip_address, identity)
     if not allowed:
         raise HTTPException(
             status_code=429, detail="rate_limited",
@@ -689,7 +696,7 @@ def glucose_summary(
     }
 
 
-def _report_context(
+def _validate_report_request(
     db: Session,
     principal: TokenPrincipal,
     *,
@@ -697,9 +704,10 @@ def _report_context(
     start_date: date | None,
     end_date: date | None,
     lang: str,
-) -> tuple[dict[str, Any], date, date, str]:
+    rate_limit_scope: str,
+) -> tuple[date, date, str]:
     principal.require_scope("report:read")
-    _consume(principal, "integration_report")
+    _consume(principal, rate_limit_scope)
     if lang not in REPORT_LANGS:
         raise HTTPException(status_code=422, detail="invalid_lang")
     start, end = resolve_period(
@@ -720,6 +728,27 @@ def _report_context(
     ) or 0
     if reading_count == 0:
         raise HTTPException(status_code=422, detail="no_readings_in_period")
+    return start, end, lang
+
+
+def _report_context(
+    db: Session,
+    principal: TokenPrincipal,
+    *,
+    preset: str | None,
+    start_date: date | None,
+    end_date: date | None,
+    lang: str,
+) -> tuple[dict[str, Any], date, date, str]:
+    start, end, lang = _validate_report_request(
+        db,
+        principal,
+        preset=preset,
+        start_date=start_date,
+        end_date=end_date,
+        lang=lang,
+        rate_limit_scope="integration_report",
+    )
     context = get_patient_report_context(
         db, principal.patient.id, start_date=start, end_date=end
     )
@@ -772,30 +801,44 @@ def report_download_info(
     lang: str = "pt-BR",
 ) -> dict[str, Any]:
     """MCP report result: where to download, never the PDF bytes themselves."""
-    context, start, end, lang = _report_context(
-        db, principal, preset=preset, start_date=start_date, end_date=end_date, lang=lang
+    start, end, lang = _validate_report_request(
+        db,
+        principal,
+        preset=preset,
+        start_date=start_date,
+        end_date=end_date,
+        lang=lang,
+        rate_limit_scope="integration_report_prepare",
     )
+    bounds = get_patient_report_period_bounds(
+        db,
+        principal.patient.id,
+        start_date=start,
+        end_date=end,
+        patient=principal.patient,
+    )
+    if bounds is None:
+        raise HTTPException(status_code=404, detail="patient_not_found")
+    _patient, _latest_run, _avail_start, _avail_end, resolved_start, resolved_end = bounds
     if preset == LAST_3_MONTHS:
         params: dict[str, str] = {"preset": LAST_3_MONTHS, "lang": lang}
     else:
         params = {"start_date": start.isoformat(), "end_date": end.isoformat(), "lang": lang}
-    filters = context.get("filters") or {}
+    effective_start = resolved_start.isoformat() if resolved_start else start.isoformat()
+    effective_end = resolved_end.isoformat() if resolved_end else end.isoformat()
     return {
         "period": _period_payload(principal.patient, start, end),
         # The report generator clamps to the available data window.
         "report_period": {
-            "start_date": filters.get("start_date"),
-            "end_date": filters.get("end_date"),
+            "start_date": effective_start,
+            "end_date": effective_end,
             "timezone": principal.patient.timezone,
         },
         "lang": lang,
         # Generic filename: the REST download keeps the existing patient
         # filename in Content-Disposition, but MCP results and agent-saved
         # files should not carry the patient name unnecessarily.
-        "filename": (
-            f"myglico-report-{filters.get('start_date') or start.isoformat()}"
-            f"-{filters.get('end_date') or end.isoformat()}.pdf"
-        ),
+        "filename": f"myglico-report-{effective_start}-{effective_end}.pdf",
         "download_path": "/api/integration/report.pdf?" + urlencode(params),
         "download_instructions": (
             "Download download_path from the MyGlico instance with the same "

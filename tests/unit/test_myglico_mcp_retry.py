@@ -233,7 +233,7 @@ def test_mcp_handshake_and_reads_retry_on_transient_errors(monkeypatch):
     class Opener:
         def open(self, request, timeout=None):
             if request.full_url.endswith("/api/integration/report.pdf?id=1"):
-                return FakeResponse(b"%PDF-1.4\n%ok\n")
+                return FakeResponse(b"%PDF-1.4\n%ok\n%%EOF\n")
             payload = json.loads(request.data.decode("utf-8"))
             method = payload["method"]
             if method == "initialize":
@@ -415,7 +415,7 @@ def test_download_report_retries_incomplete_read_on_pdf_fetch(monkeypatch, tmp_p
                 pdf_calls["count"] += 1
                 if pdf_calls["count"] == 1:
                     return FakeResponse(http.client.IncompleteRead(b"%PDF-", 4096))
-                return FakeResponse(b"%PDF-1.4\n%report\n", headers={"Content-Type": "application/pdf"})
+                return FakeResponse(b"%PDF-1.4\n%report\n%%EOF\n", headers={"Content-Type": "application/pdf"})
             payload = json.loads(request.data.decode("utf-8"))
             method = payload["method"]
             if method == "initialize":
@@ -446,6 +446,301 @@ def test_download_report_retries_incomplete_read_on_pdf_fetch(monkeypatch, tmp_p
 
     assert pdf_calls["count"] == 2
     assert sleeps == [0.5]
-    assert result["bytes"] == len(b"%PDF-1.4\n%report\n")
-    assert out_file.read_bytes() == b"%PDF-1.4\n%report\n"
+    assert result["bytes"] == len(b"%PDF-1.4\n%report\n%%EOF\n")
+    assert out_file.read_bytes() == b"%PDF-1.4\n%report\n%%EOF\n"
+
+
+def _report_prepare_opener(pdf_handler):
+    class Opener:
+        def open(self, request, timeout=None):
+            if request.full_url.endswith("/api/integration/report.pdf?id=r1"):
+                return pdf_handler(request)
+            payload = json.loads(request.data.decode("utf-8"))
+            method = payload["method"]
+            if method == "initialize":
+                return FakeResponse(
+                    json.dumps({"jsonrpc": "2.0", "id": payload["id"], "result": {}}).encode("utf-8")
+                )
+            if method == "notifications/initialized":
+                return FakeResponse(b"", status=204)
+            return FakeResponse(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": payload["id"],
+                        "result": {
+                            "structuredContent": {
+                                "download_path": "/api/integration/report.pdf?id=r1",
+                                "filename": "relatorio.pdf",
+                                "lang": "pt-BR",
+                            }
+                        },
+                    }
+                ).encode("utf-8")
+            )
+
+    return Opener()
+
+
+def test_download_report_respects_retry_after_with_positive_slop(monkeypatch, tmp_path):
+    mod = _load_helper()
+    pdf_calls = {"count": 0}
+
+    def pdf_handler(request):
+        pdf_calls["count"] += 1
+        if pdf_calls["count"] == 1:
+            raise urllib.error.HTTPError(
+                request.full_url,
+                429,
+                "Too Many Requests",
+                hdrs={"Retry-After": "12"},
+                fp=io.BytesIO(b'{"detail": "rate_limited"}'),
+            )
+        return FakeResponse(b"%PDF-1.4\n%ok\n%%EOF\n", headers={"Content-Type": "application/pdf"})
+
+    client, sleeps = _make_client(mod, monkeypatch, _report_prepare_opener(pdf_handler))
+    out_file = tmp_path / "report.pdf"
+    result = client.download_report({"lang": "pt-BR"}, str(out_file), force=True)
+
+    assert pdf_calls["count"] == 2
+    assert len(sleeps) == 1
+    assert sleeps[0] >= 12.0
+    assert sleeps[0] == pytest.approx(12.0 + mod.DEFAULT_RETRY_AFTER_SLOP)
+    assert result["bytes"] == len(b"%PDF-1.4\n%ok\n%%EOF\n")
+    assert out_file.read_bytes() == b"%PDF-1.4\n%ok\n%%EOF\n"
+
+
+def test_download_report_fails_immediately_when_retry_after_exceeds_cap(monkeypatch, tmp_path):
+    mod = _load_helper()
+    pdf_calls = {"count": 0}
+
+    def pdf_handler(request):
+        pdf_calls["count"] += 1
+        raise urllib.error.HTTPError(
+            request.full_url,
+            429,
+            "Too Many Requests",
+            hdrs={"Retry-After": "300"},
+            fp=io.BytesIO(b'{"detail": "rate_limited"}'),
+        )
+
+    client, sleeps = _make_client(mod, monkeypatch, _report_prepare_opener(pdf_handler))
+    out_file = tmp_path / "report.pdf"
+    with pytest.raises(mod.MyGlicoError) as exc_info:
+        client.download_report({"lang": "pt-BR"}, str(out_file), force=True)
+
+    assert exc_info.value.status == 429
+    assert exc_info.value.retry_after == 300.0
+    assert pdf_calls["count"] == 1
+    assert sleeps == []
+    assert not out_file.exists()
+
+
+def test_download_report_429_without_retry_after_uses_increasing_backoff_and_gives_up(
+    monkeypatch, tmp_path
+):
+    mod = _load_helper()
+    pdf_calls = {"count": 0}
+
+    def pdf_handler(request):
+        pdf_calls["count"] += 1
+        raise urllib.error.HTTPError(
+            request.full_url,
+            429,
+            "Too Many Requests",
+            hdrs={},
+            fp=io.BytesIO(b'{"detail": "rate_limited"}'),
+        )
+
+    client, sleeps = _make_client(mod, monkeypatch, _report_prepare_opener(pdf_handler))
+    with pytest.raises(mod.MyGlicoError) as exc_info:
+        client.download_report({"lang": "pt-BR"}, str(tmp_path / "report.pdf"), force=True)
+
+    assert exc_info.value.status == 429
+    assert pdf_calls["count"] == 4
+    assert sleeps == [2.0, 4.0, 8.0]
+
+
+def test_download_report_incomplete_read_backoff_and_exhaustion(monkeypatch, tmp_path):
+    mod = _load_helper()
+    pdf_calls = {"count": 0}
+
+    def pdf_handler(request):
+        pdf_calls["count"] += 1
+        return FakeResponse(http.client.IncompleteRead(b"%PDF-", 14533))
+
+    client, sleeps = _make_client(mod, monkeypatch, _report_prepare_opener(pdf_handler))
+    with pytest.raises(mod.MyGlicoError) as exc_info:
+        client.download_report({"lang": "pt-BR"}, str(tmp_path / "report.pdf"), force=True)
+
+    assert exc_info.value.is_network_error is True
+    assert "after 4 attempts" in str(exc_info.value)
+    assert pdf_calls["count"] == 4
+    assert sleeps == [0.5, 1.0, 2.0]
+
+
+@pytest.mark.parametrize("status", [400, 403, 404, 422])
+def test_download_report_no_retry_on_definitive_4xx(monkeypatch, tmp_path, status):
+    mod = _load_helper()
+    pdf_calls = {"count": 0}
+
+    def pdf_handler(request):
+        pdf_calls["count"] += 1
+        raise urllib.error.HTTPError(
+            request.full_url,
+            status,
+            "Client Error",
+            hdrs={},
+            fp=io.BytesIO(b'{"detail": "nope"}'),
+        )
+
+    client, sleeps = _make_client(mod, monkeypatch, _report_prepare_opener(pdf_handler))
+    with pytest.raises(mod.MyGlicoError) as exc_info:
+        client.download_report({"lang": "pt-BR"}, str(tmp_path / "report.pdf"), force=True)
+
+    assert exc_info.value.status == status
+    assert pdf_calls["count"] == 1
+    assert sleeps == []
+
+
+@pytest.mark.parametrize("bad_header", ["not-a-number", "-5", "0"])
+def test_download_report_malformed_retry_after_falls_back_to_backoff(
+    monkeypatch, tmp_path, bad_header
+):
+    mod = _load_helper()
+    pdf_calls = {"count": 0}
+
+    def pdf_handler(request):
+        pdf_calls["count"] += 1
+        raise urllib.error.HTTPError(
+            request.full_url,
+            429,
+            "Too Many Requests",
+            hdrs={"Retry-After": bad_header},
+            fp=io.BytesIO(b'{"detail": "rate_limited"}'),
+        )
+
+    client, sleeps = _make_client(mod, monkeypatch, _report_prepare_opener(pdf_handler))
+    with pytest.raises(mod.MyGlicoError) as exc_info:
+        client.download_report({"lang": "pt-BR"}, str(tmp_path / "report.pdf"), force=True)
+
+    assert exc_info.value.status == 429
+    assert exc_info.value.retry_after is None
+    assert pdf_calls["count"] == 4
+    assert sleeps == [2.0, 4.0, 8.0]
+
+
+def test_download_report_uses_json_retry_after_fallback(monkeypatch, tmp_path):
+    mod = _load_helper()
+    pdf_calls = {"count": 0}
+
+    def pdf_handler(request):
+        pdf_calls["count"] += 1
+        if pdf_calls["count"] == 1:
+            raise urllib.error.HTTPError(
+                request.full_url,
+                429,
+                "Too Many Requests",
+                hdrs={},
+                fp=io.BytesIO(b'{"detail": "rate_limited", "retry_after": 7}'),
+            )
+        return FakeResponse(b"%PDF-1.4\n%ok\n%%EOF\n", headers={"Content-Type": "application/pdf"})
+
+    client, sleeps = _make_client(mod, monkeypatch, _report_prepare_opener(pdf_handler))
+    out_file = tmp_path / "report.pdf"
+    result = client.download_report({"lang": "pt-BR"}, str(out_file), force=True)
+
+    assert pdf_calls["count"] == 2
+    assert sleeps == [pytest.approx(7.0 + mod.DEFAULT_RETRY_AFTER_SLOP)]
+    assert out_file.read_bytes() == b"%PDF-1.4\n%ok\n%%EOF\n"
+    assert result["bytes"] == len(b"%PDF-1.4\n%ok\n%%EOF\n")
+
+
+def test_download_report_retries_truncated_pdf_without_eof(monkeypatch, tmp_path):
+    mod = _load_helper()
+    pdf_calls = {"count": 0}
+    valid_pdf = b"%PDF-1.4\n%complete\n%%EOF\n"
+
+    def pdf_handler(request):
+        pdf_calls["count"] += 1
+        if pdf_calls["count"] == 1:
+            return FakeResponse(b"%PDF-1.4\n%truncated-no-eof", headers={"Content-Type": "application/pdf"})
+        return FakeResponse(valid_pdf, headers={"Content-Type": "application/pdf"})
+
+    client, sleeps = _make_client(mod, monkeypatch, _report_prepare_opener(pdf_handler))
+    out_file = tmp_path / "report.pdf"
+    result = client.download_report({"lang": "pt-BR"}, str(out_file), force=True)
+
+    assert pdf_calls["count"] == 2
+    assert sleeps == [0.5]
+    assert out_file.read_bytes() == valid_pdf
+    assert result["bytes"] == len(valid_pdf)
+    assert [p.name for p in tmp_path.iterdir()] == ["report.pdf"]
+
+
+def test_download_report_retries_content_length_mismatch(monkeypatch, tmp_path):
+    mod = _load_helper()
+    pdf_calls = {"count": 0}
+    valid_pdf = b"%PDF-1.4\n%complete\n%%EOF\n"
+
+    def pdf_handler(request):
+        pdf_calls["count"] += 1
+        if pdf_calls["count"] == 1:
+            return FakeResponse(
+                valid_pdf,
+                headers={"Content-Type": "application/pdf", "Content-Length": str(len(valid_pdf) + 50)},
+            )
+        return FakeResponse(
+            valid_pdf,
+            headers={"Content-Type": "application/pdf", "Content-Length": str(len(valid_pdf))},
+        )
+
+    client, sleeps = _make_client(mod, monkeypatch, _report_prepare_opener(pdf_handler))
+    out_file = tmp_path / "report.pdf"
+    result = client.download_report({"lang": "pt-BR"}, str(out_file), force=True)
+
+    assert pdf_calls["count"] == 2
+    assert sleeps == [0.5]
+    assert out_file.read_bytes() == valid_pdf
+    assert result["bytes"] == len(valid_pdf)
+
+
+def test_download_report_atomic_write_preserves_target_on_replace_error(monkeypatch, tmp_path):
+    mod = _load_helper()
+    valid_pdf = b"%PDF-1.4\n%new\n%%EOF\n"
+
+    def pdf_handler(request):
+        return FakeResponse(valid_pdf, headers={"Content-Type": "application/pdf"})
+
+    out_file = tmp_path / "report.pdf"
+    out_file.write_bytes(b"%PDF-1.4\n%existing\n%%EOF\n")
+
+    def failing_replace(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(mod.os, "replace", failing_replace)
+    client, _sleeps = _make_client(mod, monkeypatch, _report_prepare_opener(pdf_handler))
+    with pytest.raises(OSError, match="disk full"):
+        client.download_report({"lang": "pt-BR"}, str(out_file), force=True)
+
+    assert out_file.read_bytes() == b"%PDF-1.4\n%existing\n%%EOF\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["report.pdf"]
+
+
+def test_rate_limit_server_rounds_retry_after_up_with_ceil(monkeypatch):
+    from app.core import rate_limit
+
+    rate_limit.reset_for_tests()
+    times = iter([100.0] * 10 + [100.2])
+    monkeypatch.setattr(rate_limit, "monotonic", lambda: next(times))
+
+    for _ in range(10):
+        allowed, retry_after = rate_limit.consume("integration_report", "127.0.0.1", "acct-1")
+        assert allowed is True
+        assert retry_after == 0
+
+    allowed, retry_after = rate_limit.consume("integration_report", "127.0.0.1", "acct-1")
+    assert allowed is False
+    assert retry_after == 60
+    rate_limit.reset_for_tests()
 

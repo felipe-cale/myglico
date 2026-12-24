@@ -1142,3 +1142,153 @@ def test_revoke_token_race_does_not_duplicate_audit_event(world: World, db_sessi
         )
     )
     assert event_count == 0
+
+
+def test_report_prepare_plus_download_consumes_single_quota_and_audits_download(world: World, db_session):
+    from sqlalchemy import func, select
+    from app.models.entities import ProvenanceEvent
+
+    patient = world.patient(display_name="Quota Report Patient")
+    token = _create_token(patient)["token"]
+    anonymous = world.new_client()
+
+    created = anonymous.post(
+        "/api/integration/glucose-records",
+        headers=_bearer(token),
+        json=_register_payload(),
+    )
+    assert created.status_code == 201, created.text
+
+    # 10 full report flows (MCP prepare + REST download) must all succeed because
+    # prepare no longer consumes the 10/min integration_report download bucket.
+    for idx in range(10):
+        prep = _mcp(
+            anonymous,
+            token,
+            "tools/call",
+            {"name": "myglico_report_pdf", "arguments": {"preset": "last_3_months", "lang": "pt-BR"}},
+            request_id=100 + idx,
+        )
+        assert prep.status_code == 200, prep.text
+        prep_result = prep.json()["result"]
+        assert prep_result["isError"] is False
+        dl = anonymous.get(prep_result["structuredContent"]["download_path"], headers=_bearer(token))
+        assert dl.status_code == 200, dl.text
+        assert dl.content.startswith(b"%PDF")
+
+    # 11th download in the same window is still blocked with 429 + Retry-After.
+    prep_11 = _mcp(
+        anonymous,
+        token,
+        "tools/call",
+        {"name": "myglico_report_pdf", "arguments": {"preset": "last_3_months", "lang": "pt-BR"}},
+        request_id=111,
+    )
+    assert prep_11.status_code == 200, prep_11.text
+    dl_11 = anonymous.get(
+        prep_11.json()["result"]["structuredContent"]["download_path"],
+        headers=_bearer(token),
+    )
+    assert dl_11.status_code == 429
+    assert dl_11.json()["detail"] == "rate_limited"
+    assert int(dl_11.headers["retry-after"]) >= 1
+
+    # Audit records only the 10 actual downloads, not the 11th prepare or blocked 429.
+    audit_count = db_session.scalar(
+        select(func.count()).select_from(ProvenanceEvent).where(
+            ProvenanceEvent.entity_id == patient.id,
+            ProvenanceEvent.activity_type == "integration_report_downloaded",
+        )
+    )
+    assert audit_count == 10
+
+
+def test_report_prepare_has_dedicated_abuse_rate_limit(world: World):
+    patient = world.patient(display_name="Prepare Limit Patient")
+    token = _create_token(patient)["token"]
+    anonymous = world.new_client()
+
+    created = anonymous.post(
+        "/api/integration/glucose-records",
+        headers=_bearer(token),
+        json=_register_payload(),
+    )
+    assert created.status_code == 201, created.text
+
+    for idx in range(30):
+        prep = _mcp(
+            anonymous,
+            token,
+            "tools/call",
+            {"name": "myglico_report_pdf", "arguments": {"preset": "last_3_months", "lang": "pt-BR"}},
+            request_id=200 + idx,
+        )
+        assert prep.status_code == 200, prep.text
+        assert prep.json()["result"]["isError"] is False
+
+    blocked = _mcp(
+        anonymous,
+        token,
+        "tools/call",
+        {"name": "myglico_report_pdf", "arguments": {"preset": "last_3_months", "lang": "pt-BR"}},
+        request_id=231,
+    )
+    assert blocked.status_code == 200
+    assert blocked.json()["result"]["isError"] is True
+    assert blocked.json()["result"]["structuredContent"]["error"] == "rate_limited"
+    assert blocked.json()["result"]["structuredContent"]["retry_after"] >= 1
+
+
+def test_report_rate_limits_are_shared_across_tokens_of_same_account(world: World):
+    patient = world.patient(display_name="Shared Quota Patient")
+    token_a = _create_token(patient, name="Token A")["token"]
+    token_b = _create_token(patient, name="Token B")["token"]
+    anonymous = world.new_client()
+
+    created = anonymous.post(
+        "/api/integration/glucose-records",
+        headers=_bearer(token_a),
+        json=_register_payload(),
+    )
+    assert created.status_code == 201, created.text
+
+    # 10 report downloads across two tokens of the same account exhaust the 10/min bucket.
+    for idx in range(10):
+        tok = token_a if idx % 2 == 0 else token_b
+        dl = anonymous.get(
+            "/api/integration/report.pdf?preset=last_3_months&lang=pt-BR",
+            headers=_bearer(tok),
+        )
+        assert dl.status_code == 200, dl.text
+
+    blocked_dl = anonymous.get(
+        "/api/integration/report.pdf?preset=last_3_months&lang=pt-BR",
+        headers=_bearer(token_b),
+    )
+    assert blocked_dl.status_code == 429
+    assert blocked_dl.json()["detail"] == "rate_limited"
+
+    # 30 report prepares across two tokens of the same account exhaust the 30/min bucket.
+    for idx in range(30):
+        tok = token_a if idx % 2 == 0 else token_b
+        prep = _mcp(
+            anonymous,
+            tok,
+            "tools/call",
+            {"name": "myglico_report_pdf", "arguments": {"preset": "last_3_months", "lang": "pt-BR"}},
+            request_id=300 + idx,
+        )
+        assert prep.status_code == 200, prep.text
+        assert prep.json()["result"]["isError"] is False
+
+    blocked_prep = _mcp(
+        anonymous,
+        token_b,
+        "tools/call",
+        {"name": "myglico_report_pdf", "arguments": {"preset": "last_3_months", "lang": "pt-BR"}},
+        request_id=331,
+    )
+    assert blocked_prep.status_code == 200
+    assert blocked_prep.json()["result"]["isError"] is True
+    assert blocked_prep.json()["result"]["structuredContent"]["error"] == "rate_limited"
+    assert blocked_prep.json()["result"]["structuredContent"]["retry_after"] >= 1

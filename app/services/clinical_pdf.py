@@ -1032,7 +1032,12 @@ class PdfDocument:
             next_object += 1
             page_object = next_object
             next_object += 1
-            objects[content_object] = b"<< /Length " + str(len(content)).encode("ascii") + b" >>\nstream\n" + content + b"endstream"
+            compressed_content = zlib.compress(content)
+            objects[content_object] = (
+                f"<< /Filter /FlateDecode /Length {len(compressed_content)} >>\nstream\n".encode("ascii")
+                + compressed_content
+                + b"\nendstream"
+            )
             objects[page_object] = (
                 f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_width:.2f} {page_height:.2f}] "
                 f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> {xobject_resource}>> /Contents {content_object} 0 R >>"
