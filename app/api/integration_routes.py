@@ -567,10 +567,13 @@ def _rpc_result(request_id: Any, result: dict[str, Any]) -> JSONResponse:
     return JSONResponse(content={"jsonrpc": "2.0", "id": request_id, "result": result})
 
 
-def _tool_error(detail: str) -> dict[str, Any]:
+def _tool_error(detail: str, *, retry_after: int | None = None) -> dict[str, Any]:
+    structured: dict[str, Any] = {"error": detail}
+    if retry_after is not None:
+        structured["retry_after"] = retry_after
     return {
         "content": [{"type": "text", "text": f"Error: {detail}"}],
-        "structuredContent": {"error": detail},
+        "structuredContent": structured,
         "isError": True,
     }
 
@@ -715,7 +718,12 @@ async def mcp_post(request: Request, db: Session = Depends(get_db)) -> Response:
                 return _rpc_error(request_id, -32602, "Invalid params")
             except HTTPException as exc:
                 db.rollback()
-                return _rpc_result(request_id, _tool_error(str(exc.detail)))
+                retry_after = None
+                if exc.status_code == 429 and exc.headers:
+                    raw_retry = exc.headers.get("Retry-After") or exc.headers.get("retry-after")
+                    if raw_retry is not None and str(raw_retry).isdigit():
+                        retry_after = int(raw_retry)
+                return _rpc_result(request_id, _tool_error(str(exc.detail), retry_after=retry_after))
             return _rpc_result(request_id, _tool_result(result))
         return _rpc_error(request_id, -32601, f"Method not found: {method}")
     except Exception:

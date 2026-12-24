@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import re
 import unittest
+import zlib
 from types import SimpleNamespace
 
 from app.services.clinical_pdf import build_daily_glucose_summaries, build_patient_report_pdf
@@ -61,8 +63,46 @@ def _context(events: list[dict[str, object]], indicators: list[dict[str, object]
     }
 
 
+def _iter_pdf_streams(pdf: bytes) -> list[tuple[int, bytes, bytes]]:
+    streams: list[tuple[int, bytes, bytes]] = []
+    pos = 0
+    obj_re = re.compile(rb"(\d+) 0 obj\n")
+    while True:
+        obj_match = obj_re.search(pdf, pos)
+        if obj_match is None:
+            break
+        obj_id = int(obj_match.group(1))
+        cursor = obj_match.end()
+        if pdf[cursor : cursor + 2] == b"<<":
+            dict_end = pdf.find(b">>", cursor)
+            if dict_end != -1:
+                header = pdf[cursor : dict_end + 2]
+                if pdf[dict_end + 2 :].startswith(b"\nstream\n"):
+                    length_match = re.search(rb"/Length (\d+)", header)
+                    if length_match is None:
+                        raise AssertionError(f"Stream object {obj_id} missing /Length")
+                    length = int(length_match.group(1))
+                    stream_start = dict_end + 2 + len(b"\nstream\n")
+                    stream_end = stream_start + length
+                    if stream_end > len(pdf):
+                        raise AssertionError(f"Stream object {obj_id} truncated beyond EOF")
+                    if not pdf[stream_end:].startswith(b"\nendstream"):
+                        raise AssertionError(
+                            f"Stream object {obj_id} /Length {length} does not match endstream"
+                        )
+                    streams.append((obj_id, header, pdf[stream_start:stream_end]))
+                    pos = stream_end + len(b"\nendstream")
+                    continue
+        pos = cursor
+    return streams
+
+
 def _pdf_text(pdf: bytes) -> str:
-    return pdf.decode("cp1252", errors="ignore")
+    parts = [pdf.decode("cp1252", errors="ignore")]
+    for _obj_id, header, stream_data in _iter_pdf_streams(pdf):
+        if b"/Filter /FlateDecode" in header:
+            parts.append(zlib.decompress(stream_data).decode("cp1252", errors="ignore"))
+    return "\n".join(parts)
 
 
 class ClinicalPdfTests(unittest.TestCase):
@@ -135,6 +175,35 @@ class ClinicalPdfTests(unittest.TestCase):
 
         self.assertIn("/MediaBox [0 0 595.28 841.89]", raw)
         self.assertIn("/MediaBox [0 0 841.89 595.28]", raw)
+
+    def test_pdf_flatedecode_streams_and_trailer_are_valid(self) -> None:
+        events = [_event("2026-06-01", "08:00", 110), _event("2026-06-02", "08:00", 260)]
+        pdf = build_patient_report_pdf(_context(events))
+
+        self.assertTrue(pdf.startswith(b"%PDF-1.4\n"))
+        self.assertTrue(pdf.rstrip(b"\r\n").endswith(b"%%EOF"))
+        xref_match = re.search(rb"startxref\n(\d+)\n%%EOF\s*$", pdf)
+        self.assertIsNotNone(xref_match)
+        xref_offset = int(xref_match.group(1))
+        self.assertTrue(pdf[xref_offset:].startswith(b"xref\n"))
+
+        page_content_ids = {
+            int(match.group(1))
+            for match in re.finditer(rb"/Type /Page\b.*?/Contents (\d+) 0 R", pdf)
+        }
+        self.assertGreaterEqual(len(page_content_ids), 2)
+
+        streams = _iter_pdf_streams(pdf)
+        stream_by_id = {obj_id: (header, data) for obj_id, header, data in streams}
+        for content_id in page_content_ids:
+            self.assertIn(content_id, stream_by_id)
+            header, _data = stream_by_id[content_id]
+            self.assertIn(b"/Filter /FlateDecode", header)
+
+        for obj_id, header, stream_data in streams:
+            self.assertIn(b"/Filter /FlateDecode", header, f"Object {obj_id} missing FlateDecode")
+            decompressed = zlib.decompress(stream_data)
+            self.assertGreater(len(decompressed), 0)
 
 
 if __name__ == "__main__":

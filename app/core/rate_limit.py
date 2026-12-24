@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict, deque
 from hashlib import sha256
+import math
 from threading import Lock
 from time import monotonic
 
@@ -18,6 +19,7 @@ _RULES = {"login": 10, "doctor_search": 30, "doctor_link_request": 10,
           "integration_connect_check": 60,
           "integration_disconnect": 20,
           "integration_write": 60, "integration_report": 10,
+          "integration_report_prepare": 30,
           "fhir_export": 10}
 _attempts: dict[str, deque[float]] = defaultdict(deque)
 _lock = Lock()
@@ -44,7 +46,7 @@ def consume(scope: str, ip_address: str, identity: str) -> tuple[bool, int]:
         blocked = [attempts for _, attempts in active if len(attempts) >= limit]
         if blocked:
             oldest = min(attempts[0] for attempts in blocked)
-            return False, max(1, int(_WINDOW_SECONDS - (now - oldest)))
+            return False, max(1, math.ceil(_WINDOW_SECONDS - (now - oldest)))
         for _, attempts in active:
             attempts.append(now)
         if len(_attempts) > 10000:
